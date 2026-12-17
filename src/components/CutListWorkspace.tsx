@@ -1,13 +1,17 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
+  Activity,
+  Box,
   ChevronLeft,
   ChevronRight,
   Cpu,
+  Crosshair,
   Download,
   FileCode2,
   FileJson,
   FileSpreadsheet,
   FileText,
+  Flame,
   Image,
   Layers,
   Package,
@@ -15,6 +19,7 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react';
+import { formatFromEur } from '../domain/bom/masterBom';
 import { getCutListInstructorGuidance } from '../domain/instructor/npcGuide';
 import {
   DXF_LAYER_MAP,
@@ -22,11 +27,15 @@ import {
   WIKIHOUSE_DXF_LAYERS,
 } from '../domain/skylark/catalog';
 import type { PlacedPart } from '../domain/skylark/types';
-import { generateWikiHouseSheetDxf } from '../domain/exporters/dxfExporter';
+import { generatePostProcessedDxf } from '../domain/exporters/dxfExporter';
 import {
   generateLabeledCutSheetSvg,
   generateWoodCncGcode,
 } from '../domain/exporters/gcodeExporter';
+import {
+  getPostProcessorSpec,
+  POST_PROCESSOR_LIST,
+} from '../domain/exporters/postProcessors';
 import {
   generateShopFloorPacketJson,
   generateShopFloorPacketMarkdown,
@@ -38,17 +47,38 @@ import {
   triggerBrowserDownload,
 } from '../domain/exporters/csvJsonExporter';
 import { exportMultiProcessTravelerCsv } from '../domain/makerspace/multiProcessDeriver';
-import { useAppStore, type CutListDiscipline } from '../state/useAppStore';
+import { useAppStore, type CutListDiscipline, type PostProcessorId } from '../state/useAppStore';
 import { InstructorGuidanceBanner } from './InstructorGuidanceBanner';
+import { MasterBomPanel } from './MasterBomPanel';
 import {
   LaserCutListPanel,
   MachiningCutListPanel,
   WeldingCutListPanel,
 } from './MultiProcessCutListPanels';
+import { RebarScheduleModal } from './RebarScheduleModal';
 import { RobotCotsBomPanel } from './RobotCotsBomPanel';
+import { ToolpathSimulatorCanvas } from './ToolpathSimulatorCanvas';
 import type { CutListScope } from '../domain/robotics/types';
 
+const LazyCanvas = lazy(() =>
+  import('@react-three/fiber').then((m) => ({ default: m.Canvas }))
+);
+const LazyOrbitControls = lazy(() =>
+  import('@react-three/drei').then((m) => ({ default: m.OrbitControls }))
+);
+const LazyNestedSheetMesh = lazy(() =>
+  import('../scenes/workshop/NestedSheetMesh').then((m) => ({
+    default: m.NestedSheetMesh,
+  }))
+);
+const LazyModularRobotMesh = lazy(() =>
+  import('../scenes/robotics/ModularRobotMesh').then((m) => ({
+    default: m.ModularRobotMesh,
+  }))
+);
+
 type SubTableTab = 'PARTS' | 'BLOCKS' | 'BOM';
+type CutListViewMode = 'CUT_SHEETS' | 'TOOLPATH_SIM' | 'MASTER_BOM';
 
 export function CutListWorkspace() {
   const community = useAppStore((s) => s.community);
@@ -70,17 +100,31 @@ export function CutListWorkspace() {
   const activeSheetIndex = useAppStore((s) => s.activeSheetIndex);
   const activeLaserSheetIndex = useAppStore((s) => s.activeLaserSheetIndex);
   const visibleDxfLayers = useAppStore((s) => s.visibleDxfLayers);
+  const bomCurrency = useAppStore((s) => s.bomCurrency);
+  const postProcessorId = useAppStore((s) => s.postProcessorId);
+  const setPostProcessorId = useAppStore((s) => s.setPostProcessorId);
+  const activeRobotDesignId = useAppStore((s) => s.activeRobotDesignId);
+  const robotExplodedFactor = useAppStore((s) => s.robotExplodedFactor);
+  const selectedBomPartId = useAppStore((s) => s.selectedBomPartId);
+  const highlightedPartIds = useAppStore((s) => s.highlightedPartIds);
+  const selectBomPart = useAppStore((s) => s.selectBomPart);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const openBayInXrLab = useAppStore((s) => s.openBayInXrLab);
 
   const updateNestingOptions = useAppStore((s) => s.updateNestingOptions);
   const setActiveSheetIndex = useAppStore((s) => s.setActiveSheetIndex);
   const toggleDxfLayer = useAppStore((s) => s.toggleDxfLayer);
   const sendSheetToCncLab = useAppStore((s) => s.sendSheetToCncLab);
 
+  const [viewMode, setViewMode] = useState<CutListViewMode>('CUT_SHEETS');
+  const [show3dPreview, setShow3dPreview] = useState(false);
+  const [rebarModalOpen, setRebarModalOpen] = useState(false);
   const [tableTab, setTableTab] = useState<SubTableTab>('PARTS');
   const [hoveredPart, setHoveredPart] = useState<PlacedPart | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
   const activeSheet = cutList.sheets[activeSheetIndex];
+  const postSpec = getPostProcessorSpec(postProcessorId);
   const guidance = getCutListInstructorGuidance({
     activeDiscipline,
     cutList,
@@ -92,9 +136,12 @@ export function CutListWorkspace() {
 
   const handleDownloadDxf = () => {
     if (!activeSheet) return;
-    const dxf = generateWikiHouseSheetDxf(activeSheet, cutList.communityName, {
-      bitDiameterMm: nestingOptions.bitDiameterMm,
-    });
+    const dxf = generatePostProcessedDxf(
+      activeSheet,
+      cutList.communityName,
+      { bitDiameterMm: nestingOptions.bitDiameterMm },
+      postProcessorId
+    );
     triggerBrowserDownload(`${activeSheet.sheetCode}.dxf`, dxf, 'application/dxf');
   };
 
@@ -115,9 +162,34 @@ export function CutListWorkspace() {
 
   const handleDownloadWoodGcode = () => {
     if (!activeSheet) return;
-    const gcode = generateWoodCncGcode(activeSheet, nestingOptions);
-    triggerBrowserDownload(`${activeSheet.sheetCode}.nc`, gcode, 'text/plain');
+    const gcode = generateWoodCncGcode(activeSheet, nestingOptions, postProcessorId);
+    triggerBrowserDownload(
+      `${activeSheet.sheetCode}${postSpec.fileExtension}`,
+      gcode,
+      'text/plain'
+    );
     markShopPacketExported();
+  };
+
+  const isRobotPartSelection = (partId: string | null) => {
+    if (!partId) return activeDiscipline === 'ROBOT_COTS';
+    return (
+      partId.startsWith('RBT') ||
+      partId.startsWith('HW_') ||
+      partId.startsWith('REBAR') ||
+      partId.startsWith('LASER_STEEL') ||
+      partId.startsWith('LASER_ACRYLIC') ||
+      partId.startsWith('MACH_') ||
+      partId.startsWith('WELD_')
+    );
+  };
+
+  const handleLocateIn3d = (partId: string | null = selectedBomPartId) => {
+    if (isRobotPartSelection(partId)) {
+      setActiveTab('ROBOT_DESIGN');
+    } else {
+      openBayInXrLab('WOOD_CNC');
+    }
   };
 
   const handleDownloadWoodCutSheetSvg = () => {
@@ -201,7 +273,7 @@ export function CutListWorkspace() {
               {
                 id: 'ROBOT_COTS',
                 label: 'Robot Electronics & COTS BOM',
-                count: `${robotBom.quantity}× €${(robotBom.inHouseUnitCostEur / 1000).toFixed(1)}k`,
+                count: `${robotBom.quantity}× ${formatFromEur(robotBom.inHouseUnitCostEur, bomCurrency)}`,
                 activeCls: 'border-emerald-400 bg-emerald-500/15 text-emerald-200',
               },
             ] as Array<{ id: CutListDiscipline; label: string; count: string; activeCls: string }>
@@ -209,9 +281,12 @@ export function CutListWorkspace() {
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveDiscipline(tab.id)}
+              onClick={() => {
+                setActiveDiscipline(tab.id);
+                if (viewMode === 'MASTER_BOM') setViewMode('CUT_SHEETS');
+              }}
               className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                activeDiscipline === tab.id
+                viewMode !== 'MASTER_BOM' && activeDiscipline === tab.id
                   ? tab.activeCls
                   : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
               }`}
@@ -225,6 +300,66 @@ export function CutListWorkspace() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Sub-Workspace View Mode: Cut Sheets | 2D Toolpath Simulator | Master Project BOM */}
+          <div className="inline-flex rounded-lg border border-cyan-500/40 bg-slate-900 p-0.5 font-mono text-[10px]">
+            {(
+              [
+                { id: 'CUT_SHEETS', label: 'Cut Sheets' },
+                { id: 'TOOLPATH_SIM', label: '2D Toolpath Sim' },
+                { id: 'MASTER_BOM', label: 'Master Project BOM' },
+              ] as Array<{ id: CutListViewMode; label: string }>
+            ).map((vm) => (
+              <button
+                key={vm.id}
+                type="button"
+                onClick={() => setViewMode(vm.id)}
+                className={`rounded px-2.5 py-1 font-bold transition ${
+                  viewMode === vm.id
+                    ? 'bg-cyan-500 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {vm.label}
+              </button>
+            ))}
+          </div>
+
+          {/* 5 Post-Processor Controller Preset Selector */}
+          <select
+            aria-label="Post-Processor Preset"
+            value={postProcessorId}
+            onChange={(e) => setPostProcessorId(e.target.value as PostProcessorId)}
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-amber-300"
+          >
+            {POST_PROCESSOR_LIST.map((pp) => (
+              <option key={pp.id} value={pp.id}>
+                Post: {pp.shortLabel} ({pp.fileExtension})
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setRebarModalOpen(true)}
+            className="flex items-center gap-1.5 rounded-md border border-orange-500/60 bg-orange-500/15 px-2.5 py-1.5 text-xs font-bold text-orange-200 hover:bg-orange-500/25"
+          >
+            <Flame className="h-3.5 w-3.5" />
+            RBT-05 Rebar Cut/Bend
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShow3dPreview((v) => !v)}
+            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-bold transition ${
+              show3dPreview
+                ? 'border-cyan-400 bg-cyan-500 text-slate-950'
+                : 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+            }`}
+          >
+            <Box className="h-3.5 w-3.5" />
+            3D Part Preview
+          </button>
+
           {/* Cut-List Scope Filter: Combined / Modular Robots Only / WikiHouse Only */}
           <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 font-mono text-[10px]">
             {(
@@ -330,12 +465,73 @@ export function CutListWorkspace() {
         <InstructorGuidanceBanner guidance={guidance} compact />
       </div>
 
-      {activeDiscipline === 'LASER' && <LaserCutListPanel />}
-      {activeDiscipline === 'WELDING' && <WeldingCutListPanel />}
-      {activeDiscipline === 'MACHINING' && <MachiningCutListPanel />}
-      {activeDiscipline === 'ROBOT_COTS' && <RobotCotsBomPanel />}
+      {/* Main Content + Optional 3D Part Preview Split Pane */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {viewMode === 'MASTER_BOM' && (
+            <MasterBomPanel
+              onLocateIn3d={(partId) => {
+                setShow3dPreview(true);
+                void partId;
+              }}
+            />
+          )}
 
-      {activeDiscipline === 'WOOD_CNC' && (
+          {viewMode === 'TOOLPATH_SIM' && (
+            <div className="flex flex-1 flex-col overflow-hidden">
+              <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/50 px-5 py-2 text-xs">
+                <div className="flex items-center gap-2 font-mono text-cyan-300">
+                  <Activity className="h-3.5 w-3.5" />
+                  <span>
+                    Simulating:{' '}
+                    {activeDiscipline === 'LASER'
+                      ? `Laser Sheet ${fabrication.laser.sheets[activeLaserSheetIndex]?.sheetCode ?? ''}`
+                      : `Wood CNC Sheet ${activeSheet?.sheetCode ?? ''}`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveDiscipline('WOOD_CNC')}
+                    className={`rounded px-2.5 py-1 font-mono text-[10px] font-bold ${
+                      activeDiscipline !== 'LASER'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    Wood CNC (7-Layer)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveDiscipline('LASER')}
+                    className={`rounded px-2.5 py-1 font-mono text-[10px] font-bold ${
+                      activeDiscipline === 'LASER'
+                        ? 'bg-cyan-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    Laser (Lead-In + Kerf)
+                  </button>
+                </div>
+              </div>
+              <ToolpathSimulatorCanvas
+                mode={activeDiscipline === 'LASER' ? 'LASER' : 'WOOD_CNC'}
+                woodSheet={activeSheet}
+                nestingOptions={nestingOptions}
+                laserSheet={fabrication.laser.sheets[activeLaserSheetIndex]}
+                postProcessorId={postProcessorId}
+              />
+            </div>
+          )}
+
+          {viewMode === 'CUT_SHEETS' && (
+            <>
+              {activeDiscipline === 'LASER' && <LaserCutListPanel />}
+              {activeDiscipline === 'WELDING' && <WeldingCutListPanel />}
+              {activeDiscipline === 'MACHINING' && <MachiningCutListPanel />}
+              {activeDiscipline === 'ROBOT_COTS' && <RobotCotsBomPanel />}
+
+              {activeDiscipline === 'WOOD_CNC' && (
       <>
       {/* Top KPI & Nesting Controls Ribbon */}
       <div className="border-b border-slate-800 bg-slate-900/60 px-5 py-3">
@@ -385,10 +581,10 @@ export function CutListWorkspace() {
 
             <div>
               <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                Est. Sheet Material
+                Est. Sheet Material ({bomCurrency})
               </div>
               <div className="text-lg font-bold text-slate-100">
-                €{cutList.bom.estimatedSheetCostEur.toLocaleString()}{' '}
+                {formatFromEur(cutList.bom.estimatedSheetCostEur, bomCurrency)}{' '}
                 <span className="text-xs font-normal text-slate-400">
                   ({(cutList.bom.totalSheetWeightKg / 1000).toFixed(2)} t)
                 </span>
@@ -589,6 +785,9 @@ export function CutListWorkspace() {
                 {/* Nested Flat Parts */}
                 {activeSheet.parts.map((placed) => {
                   const isHovered = hoveredPart?.part.partUid === placed.part.partUid;
+                  const isSelected =
+                    selectedBomPartId === placed.part.partUid ||
+                    highlightedPartIds.includes(placed.part.partUid);
                   const svgY =
                     activeSheet.sheetHeightMm - placed.yMm - placed.placedHeightMm;
 
@@ -597,6 +796,14 @@ export function CutListWorkspace() {
                       key={placed.part.partUid}
                       onMouseEnter={() => setHoveredPart(placed)}
                       onMouseLeave={() => setHoveredPart(null)}
+                      onClick={() =>
+                        selectBomPart(placed.part.partUid, [
+                          placed.part.partUid,
+                          placed.part.material === 'SPRUCE_PLY_18'
+                            ? 'WOOD_SHEET_SPRUCE_18'
+                            : 'WOOD_SHEET_OSB3_18',
+                        ])
+                      }
                       className="cursor-pointer"
                     >
                       <rect
@@ -604,15 +811,23 @@ export function CutListWorkspace() {
                         y={svgY}
                         width={placed.placedWidthMm}
                         height={placed.placedHeightMm}
-                        fill={isHovered ? 'rgba(56, 189, 248, 0.25)' : 'rgba(215, 178, 124, 0.16)'}
-                        stroke={
-                          visibleDxfLayers['4_ANYTOOL_CUTTHROUGH_OUTSIDE']
-                            ? isHovered
-                              ? '#f59e0b'
-                              : DXF_LAYER_MAP['4_ANYTOOL_CUTTHROUGH_OUTSIDE'].hexColor
-                            : '#475569'
+                        fill={
+                          isSelected
+                            ? 'rgba(34, 211, 238, 0.32)'
+                            : isHovered
+                              ? 'rgba(56, 189, 248, 0.25)'
+                              : 'rgba(215, 178, 124, 0.16)'
                         }
-                        strokeWidth={isHovered ? 6 : 3.5}
+                        stroke={
+                          isSelected
+                            ? '#22d3ee'
+                            : visibleDxfLayers['4_ANYTOOL_CUTTHROUGH_OUTSIDE']
+                              ? isHovered
+                                ? '#f59e0b'
+                                : DXF_LAYER_MAP['4_ANYTOOL_CUTTHROUGH_OUTSIDE'].hexColor
+                              : '#475569'
+                        }
+                        strokeWidth={isSelected ? 7 : isHovered ? 6 : 3.5}
                       />
 
                       {/* Part Features across DXF Layers */}
@@ -770,7 +985,7 @@ export function CutListWorkspace() {
                 className="flex items-center gap-1.5 rounded-md border border-emerald-500/50 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
               >
                 <FileCode2 className="h-3.5 w-3.5" />
-                CNC G-Code (.nc)
+                {postSpec.shortLabel} ({postSpec.fileExtension})
               </button>
               <button
                 type="button"
@@ -869,36 +1084,58 @@ export function CutListWorkspace() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
-                    {filteredSheetParts.map((placed) => (
-                      <tr
-                        key={placed.part.partUid}
-                        onMouseEnter={() => setHoveredPart(placed)}
-                        onMouseLeave={() => setHoveredPart(null)}
-                        className="hover:bg-slate-900/90"
-                      >
-                        <td className="px-2.5 py-1.5 font-semibold text-amber-300">
-                          {placed.part.partUid}
-                        </td>
-                        <td className="px-2 py-1.5 text-slate-300">{placed.part.blockCode}</td>
-                        <td className="px-2 py-1.5 text-slate-200">
-                          {placed.placedWidthMm}×{placed.placedHeightMm}
-                        </td>
-                        <td className="px-2 py-1.5 text-slate-400">
-                          {Math.round(placed.xMm)}, {Math.round(placed.yMm)}
-                        </td>
-                        <td className="px-2 py-1.5">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] ${
-                              placed.part.grainLocked
-                                ? 'bg-sky-500/15 text-sky-300'
-                                : 'bg-slate-800 text-slate-400'
-                            }`}
-                          >
-                            {placed.part.grainLocked ? 'LOCK 0°' : placed.rotated ? 'ROT 90°' : 'FREE'}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                    {filteredSheetParts.map((placed) => {
+                      const rowHighlighted =
+                        selectedBomPartId === placed.part.partUid ||
+                        highlightedPartIds.includes(placed.part.partUid);
+                      return (
+                        <tr
+                          key={placed.part.partUid}
+                          onMouseEnter={() => setHoveredPart(placed)}
+                          onMouseLeave={() => setHoveredPart(null)}
+                          onClick={() =>
+                            selectBomPart(
+                              rowHighlighted ? null : placed.part.partUid,
+                              rowHighlighted
+                                ? []
+                                : [
+                                    placed.part.partUid,
+                                    placed.part.material === 'SPRUCE_PLY_18'
+                                      ? 'WOOD_SHEET_SPRUCE_18'
+                                      : 'WOOD_SHEET_OSB3_18',
+                                  ]
+                            )
+                          }
+                          className={`cursor-pointer transition ${
+                            rowHighlighted
+                              ? 'bg-cyan-500/15 ring-1 ring-inset ring-cyan-400/70'
+                              : 'hover:bg-slate-900/90'
+                          }`}
+                        >
+                          <td className="px-2.5 py-1.5 font-semibold text-amber-300">
+                            {placed.part.partUid}
+                          </td>
+                          <td className="px-2 py-1.5 text-slate-300">{placed.part.blockCode}</td>
+                          <td className="px-2 py-1.5 text-slate-200">
+                            {placed.placedWidthMm}×{placed.placedHeightMm}
+                          </td>
+                          <td className="px-2 py-1.5 text-slate-400">
+                            {Math.round(placed.xMm)}, {Math.round(placed.yMm)}
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] ${
+                                placed.part.grainLocked
+                                  ? 'bg-sky-500/15 text-sky-300'
+                                  : 'bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              {placed.part.grainLocked ? 'LOCK 0°' : placed.rotated ? 'ROT 90°' : 'FREE'}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -969,6 +1206,103 @@ export function CutListWorkspace() {
       </div>
       </>
       )}
+            </>
+          )}
+        </div>
+
+        {/* Toggleable Lazy 3D Part Preview Split Pane (Zero <Html>) */}
+        {show3dPreview && (
+          <aside className="flex w-[380px] shrink-0 flex-col border-l border-slate-800 bg-slate-950">
+            <div className="flex items-center justify-between border-b border-slate-800 px-3.5 py-2.5">
+              <div>
+                <div className="font-mono text-[10px] font-bold uppercase text-cyan-300">
+                  3D Part Preview · Cyan Highlight Sync
+                </div>
+                <div className="truncate font-mono text-[11px] text-slate-200">
+                  {selectedBomPartId ?? 'Click any BOM row or 3D part'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleLocateIn3d()}
+                className="flex items-center gap-1 rounded-md bg-cyan-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-cyan-400"
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+                Locate in 3D
+              </button>
+            </div>
+
+            <div className="relative flex-1 bg-[#050912]">
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center font-mono text-xs text-slate-400">
+                    Loading 3D Preview...
+                  </div>
+                }
+              >
+                <LazyCanvas
+                  shadows
+                  camera={{
+                    position:
+                      isRobotPartSelection(selectedBomPartId) || viewMode === 'MASTER_BOM'
+                        ? [1.5, 1.35, 1.9]
+                        : [0, 2.2, 1.6],
+                    fov: 45,
+                  }}
+                >
+                  <color attach="background" args={['#050912']} />
+                  <ambientLight intensity={0.65} />
+                  <hemisphereLight args={['#f8fafc', '#0f172a', 0.7]} />
+                  <directionalLight position={[3, 5, 4]} intensity={1.4} />
+                  <Suspense fallback={null}>
+                    {isRobotPartSelection(selectedBomPartId) || viewMode === 'MASTER_BOM' ? (
+                      <LazyModularRobotMesh
+                        config={robotFleet.activeUnit}
+                        explodedFactor={robotExplodedFactor}
+                        position={[0, 0, 0]}
+                        scale={1.0}
+                      />
+                    ) : (
+                      <LazyNestedSheetMesh
+                        sheet={activeSheet}
+                        showDxfOverlay
+                        visibleLayers={visibleDxfLayers}
+                        cutProgress={0}
+                        vacuumLeakFaultActive={false}
+                        position={[0, 0, 0]}
+                      />
+                    )}
+                    <LazyOrbitControls makeDefault enablePan={false} minDistance={0.9} maxDistance={5} />
+                  </Suspense>
+                </LazyCanvas>
+              </Suspense>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-slate-800 px-3.5 py-2 font-mono text-[10px] text-slate-400">
+              <span>
+                {highlightedPartIds.length > 0
+                  ? `${highlightedPartIds.length} ID(s) active`
+                  : 'No active selection'}
+              </span>
+              {selectedBomPartId && (
+                <button
+                  type="button"
+                  onClick={() => selectBomPart(null)}
+                  className="text-cyan-300 hover:underline"
+                >
+                  Clear highlight
+                </button>
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
+
+      <RebarScheduleModal
+        open={rebarModalOpen}
+        onClose={() => setRebarModalOpen(false)}
+        designId={activeRobotDesignId}
+      />
     </div>
   );
 }

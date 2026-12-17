@@ -1,25 +1,51 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Suspense, lazy, useEffect, useMemo, useRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { XR, XROrigin } from '@react-three/xr';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import type { FabricationBayId } from '../domain/makerspace/types';
-import { useAppStore } from '../state/useAppStore';
-import { XR_STATION_ANCHORS, type XrStationAnchor, xrStore } from '../xr/xrStore';
+import { BAY_PROBE_TARGETS } from '../domain/certification/inspectionTools';
 import {
   countBayCriticalFaults,
   getZoningInstructorGuidance,
 } from '../domain/instructor/npcGuide';
+import type { CertificationBayId } from '../domain/tracks/trackRegistry';
+import { useAppStore } from '../state/useAppStore';
+import { XR_STATION_ANCHORS, type XrStationAnchor, xrStore } from '../xr/xrStore';
 import { InstructorNpc } from './InstructorNpc';
 import { VrSpatialCircuitBoard } from './ProjectCircuitBoard3D';
-import { CNCRouterRig } from './workshop/CNCRouterRig';
-import { WeldingBayRig } from './workshop/WeldingBayRig';
-import { LaserBayRig } from './workshop/LaserBayRig';
-import { MachiningBayRig } from './workshop/MachiningBayRig';
-import { RobotAssemblyBayRig } from './workshop/RobotAssemblyBayRig';
-import { RobotTestCellRig } from './workshop/RobotTestCellRig';
-import { RebarH2ArmBayRig } from './workshop/RebarH2ArmBayRig';
-import { MakerspaceFacilityInterior } from './MakerspaceFacilityScene';
+import { InspectionToolKit } from './workshop/InspectionToolKit';
+import { StepHighlightHalo } from './workshop/StepHighlightHalo';
+import { WorkshopEnvironment } from './workshop/WorkshopEnvironment';
+
+const MakerspaceFacilityInterior = lazy(() =>
+  import('./workshop/MakerspaceFacilityInterior').then((m) => ({
+    default: m.MakerspaceFacilityInterior,
+  }))
+);
+const CNCRouterRig = lazy(() =>
+  import('./workshop/CNCRouterRig').then((m) => ({ default: m.CNCRouterRig }))
+);
+const WeldingBayRig = lazy(() =>
+  import('./workshop/WeldingBayRig').then((m) => ({ default: m.WeldingBayRig }))
+);
+const LaserBayRig = lazy(() =>
+  import('./workshop/LaserBayRig').then((m) => ({ default: m.LaserBayRig }))
+);
+const MachiningBayRig = lazy(() =>
+  import('./workshop/MachiningBayRig').then((m) => ({ default: m.MachiningBayRig }))
+);
+const RobotAssemblyBayRig = lazy(() =>
+  import('./workshop/RobotAssemblyBayRig').then((m) => ({ default: m.RobotAssemblyBayRig }))
+);
+const RobotTestCellRig = lazy(() =>
+  import('./workshop/RobotTestCellRig').then((m) => ({ default: m.RobotTestCellRig }))
+);
+const RebarH2ArmBayRig = lazy(() =>
+  import('./workshop/RebarH2ArmBayRig').then((m) => ({ default: m.RebarH2ArmBayRig }))
+);
+const HouseRaisingBayRig = lazy(() =>
+  import('./workshop/HouseRaisingBayRig').then((m) => ({ default: m.HouseRaisingBayRig }))
+);
 
 interface AnchorCameraPose {
   originPos: [number, number, number];
@@ -28,7 +54,7 @@ interface AnchorCameraPose {
 }
 
 const BAY_CAMERA_TARGETS: Record<
-  FabricationBayId,
+  CertificationBayId,
   Record<XrStationAnchor, AnchorCameraPose>
 > = {
   ZONING_SAFETY: {
@@ -59,23 +85,47 @@ const BAY_CAMERA_TARGETS: Record<
     SPOILBOARD: { originPos: [0.2, 0, 2.0], cameraPos: [0.35, 2.25, 2.35], target: [0, 1.15, 0] },
     OVERVIEW: { originPos: [2.7, 0, 3.1], cameraPos: [3.1, 2.75, 3.7], target: [0.25, 1.15, -0.2] },
   },
+  HOUSE_RAISING: {
+    OPERATOR: { originPos: [-2.6, 0, 3.6], cameraPos: [-2.9, 2.8, 4.3], target: [0, 1.05, 0] },
+    VACUUM: { originPos: [-2.2, 0, 1.8], cameraPos: [-2.4, 1.9, 2.2], target: [0, 0.45, 0] },
+    SPOILBOARD: { originPos: [0, 0, 3.2], cameraPos: [0.2, 3.2, 3.8], target: [0, 0.9, 0] },
+    OVERVIEW: { originPos: [3.2, 0, 4.0], cameraPos: [3.8, 3.4, 4.8], target: [0, 1.1, 0] },
+  },
 };
+
+function TimedDrillTicker() {
+  const activeStation = useAppStore((s) => s.activeCertificationStation);
+  const tickTimedDrill = useAppStore((s) => s.tickTimedDrill);
+
+  useFrame((_, dt) => {
+    // InspectionToolKit drives tickTimedDrill whenever probe targets exist for activeStation.
+    // Guard here prevents 2x speed while guaranteeing fallback ticking if targets are empty.
+    const hasTargets = (BAY_PROBE_TARGETS[activeStation]?.length ?? 0) > 0;
+    if (hasTargets) return;
+    const drill = useAppStore.getState().timedFaultDrills;
+    if (drill.active && drill.outcome === 'PENDING') {
+      tickTimedDrill(Math.min(0.05, dt));
+    }
+  });
+
+  return null;
+}
 
 function CameraAnchorRig() {
   const xrAnchor = useAppStore((s) => s.xrAnchor);
-  const activeCertBay = useAppStore((s) => s.activeCertBay);
+  const activeStation = useAppStore((s) => s.activeCertificationStation);
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const { camera } = useThree();
 
   useEffect(() => {
-    const bayTargets = BAY_CAMERA_TARGETS[activeCertBay] ?? XR_STATION_ANCHORS;
+    const bayTargets = BAY_CAMERA_TARGETS[activeStation] ?? XR_STATION_ANCHORS;
     const preset = bayTargets[xrAnchor] ?? XR_STATION_ANCHORS[xrAnchor];
     camera.position.set(...preset.cameraPos);
     if (controlsRef.current) {
       controlsRef.current.target.set(...preset.target);
       controlsRef.current.update();
     }
-  }, [xrAnchor, activeCertBay, camera]);
+  }, [xrAnchor, activeStation, camera]);
 
   return (
     <OrbitControls
@@ -84,7 +134,11 @@ function CameraAnchorRig() {
       maxPolarAngle={Math.PI / 2 - 0.04}
       minDistance={0.9}
       maxDistance={
-        activeCertBay === 'ZONING_SAFETY' ? 38 : activeCertBay === 'ROBOT_TESTING' ? 16 : 11
+        activeStation === 'ZONING_SAFETY'
+          ? 38
+          : activeStation === 'ROBOT_TESTING' || activeStation === 'HOUSE_RAISING'
+            ? 16
+            : 11
       }
     />
   );
@@ -92,14 +146,14 @@ function CameraAnchorRig() {
 
 export function CncWorkshopScene() {
   const xrAnchor = useAppStore((s) => s.xrAnchor);
-  const activeCertBay = useAppStore((s) => s.activeCertBay);
-  const setActiveCertBay = useAppStore((s) => s.setActiveCertBay);
+  const activeStation = useAppStore((s) => s.activeCertificationStation);
+  const setActiveCertificationStation = useAppStore((s) => s.setActiveCertificationStation);
   const zoningCert = useAppStore((s) => s.zoningCert);
   const facilityBom = useAppStore((s) => s.fabrication.facilityBom);
   const auditLog = useAppStore((s) => s.auditLog);
   const showInstructorNpc = useAppStore((s) => s.showInstructorNpc);
 
-  const bayTargets = BAY_CAMERA_TARGETS[activeCertBay] ?? XR_STATION_ANCHORS;
+  const bayTargets = BAY_CAMERA_TARGETS[activeStation] ?? XR_STATION_ANCHORS;
   const originPos = (bayTargets[xrAnchor] ?? XR_STATION_ANCHORS[xrAnchor]).originPos;
 
   const zoningGuidance = useMemo(
@@ -112,12 +166,21 @@ export function CncWorkshopScene() {
     [zoningCert, facilityBom, auditLog]
   );
 
+  const circuitBayId = activeStation === 'HOUSE_RAISING' ? 'WOOD_CNC' : activeStation;
+
   return (
     <div className="relative h-full w-full bg-slate-950">
       <Canvas shadows camera={{ position: [-2.1, 1.75, 2.3], fov: 48, near: 0.05, far: 100 }}>
         <XR store={xrStore}>
           <color attach="background" args={['#080d17']} />
-          <fog attach="fog" args={['#080d17', activeCertBay === 'ZONING_SAFETY' ? 28 : 10, activeCertBay === 'ZONING_SAFETY' ? 68 : 28]} />
+          <fog
+            attach="fog"
+            args={[
+              '#080d17',
+              activeStation === 'ZONING_SAFETY' ? 28 : 10,
+              activeStation === 'ZONING_SAFETY' ? 68 : 28,
+            ]}
+          />
 
           <ambientLight intensity={0.48} />
           <hemisphereLight args={['#e2e8f0', '#0f172a', 0.7]} />
@@ -132,29 +195,43 @@ export function CncWorkshopScene() {
           <pointLight position={[2.2, 2.8, -1.2]} intensity={0.9} color="#38bdf8" />
 
           <XROrigin position={originPos} />
+          <TimedDrillTicker />
 
-          {activeCertBay === 'ZONING_SAFETY' && (
-            <>
-              <MakerspaceFacilityInterior onSelectBay={(bay) => setActiveCertBay(bay)} />
-              <InstructorNpc
-                guidance={zoningGuidance}
-                position={[0, 0, 6.45]}
-                rotation={[0, 0, 0]}
-                scale={1.85}
-                boardOffset={[0, 2.35, 0]}
-                visible={showInstructorNpc}
-              />
-            </>
-          )}
-          {activeCertBay === 'WOOD_CNC' && <CNCRouterRig />}
-          {activeCertBay === 'WELDING' && <WeldingBayRig />}
-          {activeCertBay === 'LASER' && <LaserBayRig />}
-          {activeCertBay === 'MACHINING' && <MachiningBayRig />}
-          {activeCertBay === 'ROBOT_ASSEMBLY' && <RobotAssemblyBayRig />}
-          {activeCertBay === 'ROBOT_TESTING' && <RobotTestCellRig />}
-          {activeCertBay === 'REBAR_H2_ARM' && <RebarH2ArmBayRig />}
+          <Suspense fallback={null}>
+            {activeStation === 'ZONING_SAFETY' && (
+              <>
+                <MakerspaceFacilityInterior
+                  onSelectBay={(bay) => setActiveCertificationStation(bay)}
+                />
+                <InstructorNpc
+                  guidance={zoningGuidance}
+                  position={[0, 0, 6.45]}
+                  rotation={[0, 0, 0]}
+                  scale={1.85}
+                  boardOffset={[0, 2.35, 0]}
+                  visible={showInstructorNpc}
+                />
+                <StepHighlightHalo bayId="ZONING_SAFETY" />
+              </>
+            )}
+            {activeStation === 'WOOD_CNC' && <CNCRouterRig />}
+            {activeStation === 'WELDING' && <WeldingBayRig />}
+            {activeStation === 'LASER' && <LaserBayRig />}
+            {activeStation === 'MACHINING' && <MachiningBayRig />}
+            {activeStation === 'ROBOT_ASSEMBLY' && <RobotAssemblyBayRig />}
+            {activeStation === 'ROBOT_TESTING' && <RobotTestCellRig />}
+            {activeStation === 'REBAR_H2_ARM' && <RebarH2ArmBayRig />}
+            {activeStation === 'HOUSE_RAISING' && (
+              <>
+                <WorkshopEnvironment floorSize={[16, 16]} zoneSize={[5.2, 4.2]} />
+                <HouseRaisingBayRig />
+                <StepHighlightHalo bayId="HOUSE_RAISING" />
+              </>
+            )}
+          </Suspense>
 
-          <VrSpatialCircuitBoard activeBay={activeCertBay} originPos={originPos} />
+          <InspectionToolKit />
+          <VrSpatialCircuitBoard activeBay={circuitBayId} originPos={originPos} />
 
           <CameraAnchorRig />
         </XR>

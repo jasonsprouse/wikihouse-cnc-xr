@@ -10,17 +10,25 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
+import { formatFromUsd } from '../domain/bom/masterBom';
 import {
   evaluateRebarH2SafetyLoop,
   getRebarH2BomSummary,
   scoreRebarH2ArmBay,
 } from '../domain/robotics/rebarH2Engine';
 import { useAppStore } from '../state/useAppStore';
-import { SignMasterFooterButton } from './MakerspaceBayCertPanels';
+import { ArmKinematicsPanel } from './ArmKinematicsPanel';
+import {
+  SignMasterFooterButton,
+  TimedEStopDrillBar,
+  VirtualInspectionToolBar,
+} from './MakerspaceBayCertPanels';
 
 export function RebarH2ArmCertPanel() {
   const r = useAppStore((s) => s.rebarH2ArmCert);
   const auditLog = useAppStore((s) => s.auditLog);
+  const bomCurrency = useAppStore((s) => s.bomCurrency);
+  const rebarProbe = useAppStore((s) => s.inspectionReadings['REBAR_H2_ARM']);
   const setPowertrain = useAppStore((s) => s.setRebarH2PowertrainMode);
   const selectRebarGrade = useAppStore((s) => s.selectRebarGrade);
   const selectVent = useAppStore((s) => s.selectFuelCellBayVentilation);
@@ -49,8 +57,8 @@ export function RebarH2ArmCertPanel() {
           <div className="font-mono text-[10px] text-slate-400">
             Score: {badge.score}% · Faults: {badge.criticalFaults} ·{' '}
             {r.powertrainMode === 'H2_HYBRID'
-              ? `H2 Hybrid ($${bom.h2HybridUsd.toLocaleString('en-US')})`
-              : `Battery-Only ($${bom.batteryOnlyUsd.toLocaleString('en-US')})`}
+              ? `H2 Hybrid (${formatFromUsd(bom.h2HybridUsd, bomCurrency)})`
+              : `Battery-Only (${formatFromUsd(bom.batteryOnlyUsd, bomCurrency)})`}
           </div>
         </div>
         <button
@@ -71,7 +79,7 @@ export function RebarH2ArmCertPanel() {
             Powertrain Configuration (Synced)
           </span>
           <span className="font-mono text-[10px] text-emerald-300">
-            +${bom.h2DropInDeltaUsd.toLocaleString('en-US')} H2 drop-in
+            +{formatFromUsd(bom.h2DropInDeltaUsd, bomCurrency)} H2 drop-in
           </span>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
@@ -86,7 +94,7 @@ export function RebarH2ArmCertPanel() {
           >
             <div className="text-[11px] font-bold">Battery-Only Test</div>
             <div className="font-mono text-[10px]">
-              ${bom.batteryOnlyUsd.toLocaleString('en-US')} USD · 48V 25Ah
+              {formatFromUsd(bom.batteryOnlyUsd, bomCurrency)} {bomCurrency} · 48V 25Ah
             </div>
           </button>
           <button
@@ -100,7 +108,7 @@ export function RebarH2ArmCertPanel() {
           >
             <div className="text-[11px] font-bold">H2-Electric Hybrid</div>
             <div className="font-mono text-[10px]">
-              ${bom.h2HybridUsd.toLocaleString('en-US')} USD · 1.5 kW PEM
+              {formatFromUsd(bom.h2HybridUsd, bomCurrency)} {bomCurrency} · 1.5 kW PEM
             </div>
           </button>
         </div>
@@ -255,6 +263,9 @@ export function RebarH2ArmCertPanel() {
         ))}
       </div>
 
+      {/* Interactive 4-DOF Arm Kinematics & Tip-Over Envelope */}
+      <ArmKinematicsPanel />
+
       {/* Step 5: STM32/ESP32 Independent Hardware Safety Loop */}
       <div className="rounded-lg border border-red-500/35 bg-slate-900/70 p-2.5 space-y-2">
         <div className="flex items-center justify-between font-semibold text-slate-100">
@@ -387,6 +398,8 @@ export function RebarH2ArmCertPanel() {
             </button>
           </div>
         </div>
+
+        <TimedEStopDrillBar bayId="REBAR_H2_ARM" faultKind="H2_LEAK" />
       </div>
 
       {/* Step 6: Final QA Verdict */}
@@ -400,30 +413,26 @@ export function RebarH2ArmCertPanel() {
             {r.qaCorrect ? 'VERIFIED' : r.qaSubmittedVerdict ?? 'PENDING'}
           </span>
         </div>
+
+        <VirtualInspectionToolBar
+          bayId="REBAR_H2_ARM"
+          allowedTools={['DIGITAL_MULTIMETER', 'TORQUE_WRENCH']}
+        />
+
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
+            disabled={!rebarProbe}
             onClick={() => submitQa('PASS')}
-            className={`rounded border py-1.5 font-bold transition ${
-              r.qaSubmittedVerdict === 'PASS'
-                ? r.qaCorrect
-                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                  : 'border-red-400 bg-red-500/20 text-red-200'
-                : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-            }`}
+            className="rounded border border-emerald-500/50 bg-emerald-500/10 py-1.5 font-bold text-emerald-300 disabled:opacity-40"
           >
             PASS &amp; CERTIFY
           </button>
           <button
             type="button"
+            disabled={!rebarProbe}
             onClick={() => submitQa('FAIL')}
-            className={`rounded border py-1.5 font-bold transition ${
-              r.qaSubmittedVerdict === 'FAIL'
-                ? r.qaCorrect
-                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                  : 'border-red-400 bg-red-500/20 text-red-200'
-                : 'border-amber-500/50 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
-            }`}
+            className="rounded border border-amber-500/50 bg-amber-500/10 py-1.5 font-bold text-amber-300 disabled:opacity-40"
           >
             FAIL (Incomplete/Trap)
           </button>

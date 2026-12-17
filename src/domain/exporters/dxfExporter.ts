@@ -1,5 +1,6 @@
 import { WIKIHOUSE_DXF_LAYERS } from '../skylark/catalog';
 import type { NestedSheet, NestingOptions, PartFeature, PlacedPart } from '../skylark/types';
+import { getPostProcessorSpec, type PostProcessorId } from './postProcessors';
 
 function dxfRectPolyline(layer: string, x: number, y: number, w: number, h: number): string[] {
   const x1 = x.toFixed(2);
@@ -184,4 +185,75 @@ export function generateWikiHouseSheetDxf(
 
   lines.push('0', 'ENDSEC', '0', 'EOF');
   return lines.join('\n') + '\n';
+}
+
+/**
+ * Generates an R12 ASCII DXF tailored for a specific controller post-processor
+ * preset (`GRBL_LINUXCNC`, `MACH3_4`, `SHOPBOT`, `CENTROID`, `LIGHTBURN`),
+ * preserving all 7 official WikiHouse layers while adding controller metadata
+ * comments and optional kerf-offset boundary polylines.
+ */
+export function generatePostProcessedDxf(
+  sheet: NestedSheet,
+  communityName: string,
+  options: Pick<NestingOptions, 'bitDiameterMm'>,
+  postProcessorId: PostProcessorId = 'GRBL_LINUXCNC',
+  kerfCompensationMm = 0
+): string {
+  const baseDxf = generateWikiHouseSheetDxf(sheet, communityName, options);
+  if (postProcessorId === 'GRBL_LINUXCNC' && kerfCompensationMm === 0) {
+    return baseDxf;
+  }
+
+  const spec = getPostProcessorSpec(postProcessorId);
+  const effectiveKerf =
+    kerfCompensationMm > 0
+      ? kerfCompensationMm
+      : postProcessorId === 'LIGHTBURN'
+        ? 0.18
+        : 0;
+
+  const extraEntities: string[] = [
+    ...dxfText(
+      'DONOTCUT',
+      0,
+      sheet.sheetHeightMm + 82,
+      18,
+      `POST: ${spec.id} (${spec.shortLabel}) | ${spec.dxfNotes}${
+        effectiveKerf > 0 ? ` | KERF ${effectiveKerf.toFixed(2)}MM` : ''
+      }`
+    ),
+  ];
+
+  if (effectiveKerf > 0) {
+    const half = effectiveKerf / 2;
+    for (const placed of sheet.parts) {
+      extraEntities.push(
+        ...dxfRectPolyline(
+          '4_ANYTOOL_CUTTHROUGH_OUTSIDE',
+          Math.max(0, placed.xMm - half),
+          Math.max(0, placed.yMm - half),
+          placed.placedWidthMm + half * 2,
+          placed.placedHeightMm + half * 2
+        )
+      );
+    }
+  }
+
+  const headerComment = [
+    '999',
+    `POST_PROCESSOR=${spec.id}; EXT=${spec.fileExtension}; KERF_MM=${effectiveKerf.toFixed(3)}`,
+  ].join('\n');
+
+  const endMarker = '\n0\nENDSEC\n0\nEOF\n';
+  const withComments = `${headerComment}\n${baseDxf}`;
+  if (withComments.endsWith(endMarker)) {
+    return (
+      withComments.slice(0, -endMarker.length) +
+      '\n' +
+      extraEntities.join('\n') +
+      endMarker
+    );
+  }
+  return withComments;
 }

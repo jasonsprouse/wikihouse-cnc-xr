@@ -10,6 +10,7 @@ import {
   Sparkles,
   Wrench,
 } from 'lucide-react';
+import { formatFromEur, formatFromUsd } from '../domain/bom/masterBom';
 import { getRobotConfiguratorInstructorGuidance } from '../domain/instructor/npcGuide';
 import { getRebarH2BomSummary } from '../domain/robotics/rebarH2Engine';
 import {
@@ -19,6 +20,7 @@ import {
   ROBOT_PAYLOAD_LIST,
 } from '../domain/robotics/robotCatalog';
 import { useAppStore } from '../state/useAppStore';
+import { AssemblyManualPanel, SelectedPartBomCard } from './AssemblyManualPanel';
 import { InstructorGuidanceBanner } from './InstructorGuidanceBanner';
 
 export function RobotConfiguratorSidebar() {
@@ -30,6 +32,8 @@ export function RobotConfiguratorSidebar() {
   const robotBom = useAppStore((s) => s.robotBom);
   const explodedFactor = useAppStore((s) => s.robotExplodedFactor);
   const cutListScope = useAppStore((s) => s.cutListScope);
+  const bomCurrency = useAppStore((s) => s.bomCurrency);
+  const selectedBomPartId = useAppStore((s) => s.selectedBomPartId);
 
   const rebarBom = getRebarH2BomSummary(powertrainMode);
 
@@ -38,7 +42,6 @@ export function RobotConfiguratorSidebar() {
   const setRobotChassisMaterial = useAppStore((s) => s.setRobotChassisMaterial);
   const setRobotQuantity = useAppStore((s) => s.setRobotQuantity);
   const toggleRobotOption = useAppStore((s) => s.toggleRobotOption);
-  const setRobotExplodedFactor = useAppStore((s) => s.setRobotExplodedFactor);
   const setCutListScope = useAppStore((s) => s.setCutListScope);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const openBayInXrLab = useAppStore((s) => s.openBayInXrLab);
@@ -111,7 +114,7 @@ export function RobotConfiguratorSidebar() {
               Rebar/H2 Powertrain Mode
             </span>
             <span className="text-emerald-300">
-              ${rebarBom.totalUsd.toLocaleString('en-US')} USD
+              {formatFromUsd(rebarBom.totalUsd, bomCurrency)} {bomCurrency}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-1.5">
@@ -124,7 +127,7 @@ export function RobotConfiguratorSidebar() {
                   : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
               }`}
             >
-              Battery-Only (~${rebarBom.batteryOnlyUsd.toLocaleString('en-US')})
+              Battery-Only (~{formatFromUsd(rebarBom.batteryOnlyUsd, bomCurrency)})
             </button>
             <button
               type="button"
@@ -135,7 +138,7 @@ export function RobotConfiguratorSidebar() {
                   : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
               }`}
             >
-              H2-Hybrid (~${rebarBom.h2HybridUsd.toLocaleString('en-US')})
+              H2-Hybrid (~{formatFromUsd(rebarBom.h2HybridUsd, bomCurrency)})
             </button>
           </div>
         </div>
@@ -262,23 +265,9 @@ export function RobotConfiguratorSidebar() {
           />
         </div>
 
-        <div>
-          <div className="mb-1 flex justify-between text-xs">
-            <span className="text-slate-300">3D Exploded Subassembly View</span>
-            <span className="font-mono font-bold text-cyan-300">
-              {Math.round(explodedFactor * 100)}%
-            </span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={explodedFactor}
-            onChange={(e) => setRobotExplodedFactor(Number(e.target.value))}
-            className="w-full accent-cyan-400"
-          />
-        </div>
+        <AssemblyManualPanel />
+
+        {selectedBomPartId && <SelectedPartBomCard />}
 
         <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px]">
           <button
@@ -320,13 +309,13 @@ export function RobotConfiguratorSidebar() {
         <div className="grid grid-cols-2 gap-2 text-center">
           <div className="rounded-lg bg-slate-950/80 p-2">
             <div className="font-mono text-base font-bold text-emerald-300">
-              €{robotBom.inHouseUnitCostEur.toLocaleString()}
+              {formatFromEur(robotBom.inHouseUnitCostEur, bomCurrency)}
             </div>
             <div className="text-[10px] text-slate-400">In-House Build / Robot</div>
           </div>
           <div className="rounded-lg bg-slate-950/80 p-2">
             <div className="font-mono text-base font-bold text-amber-300">
-              €{robotBom.totalBatchSavingsEur.toLocaleString()}
+              {formatFromEur(robotBom.totalBatchSavingsEur, bomCurrency)}
             </div>
             <div className="text-[10px] text-slate-400">Batch Savings vs OEM</div>
           </div>

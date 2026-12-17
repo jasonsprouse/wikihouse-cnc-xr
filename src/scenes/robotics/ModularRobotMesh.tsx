@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CHASSIS_MATERIALS, ROBOT_BASES, ROBOT_PAYLOADS } from '../../domain/robotics/robotCatalog';
 import type { ModularRobotConfig, PowertrainMode } from '../../domain/robotics/types';
@@ -47,6 +48,8 @@ function RebarStrut({
   color = '#3b424d',
   metalness = 0.78,
   roughness = 0.46,
+  emissive = '#000000',
+  emissiveIntensity = 0,
 }: {
   start: [number, number, number];
   end: [number, number, number];
@@ -54,6 +57,8 @@ function RebarStrut({
   color?: string;
   metalness?: number;
   roughness?: number;
+  emissive?: string;
+  emissiveIntensity?: number;
 }) {
   const { mid, len, quat } = useMemo(() => {
     const a = new THREE.Vector3(...start);
@@ -77,8 +82,99 @@ function RebarStrut({
   return (
     <mesh position={mid} quaternion={quat} castShadow>
       <cylinderGeometry args={[radius, radius, len, 8]} />
-      <meshStandardMaterial color={color} metalness={metalness} roughness={roughness} />
+      <meshStandardMaterial
+        color={color}
+        metalness={metalness}
+        roughness={roughness}
+        emissive={emissive}
+        emissiveIntensity={emissiveIntensity}
+      />
     </mesh>
+  );
+}
+
+/**
+ * Animated glowing wiring harness spline showing:
+ * 48V bus + 50 Ohm pre-charge -> VESC ESCs -> 60 Ohm CAN-FD -> STM32 safety loop -> highest-point H2 sensor.
+ */
+function WiringHarnessSpline({
+  L,
+  W,
+  deckY,
+  isRebarQuadruped,
+  isQuadruped,
+  highlighted,
+  onSelect,
+}: {
+  L: number;
+  W: number;
+  deckY: number;
+  isRebarQuadruped: boolean;
+  isQuadruped: boolean;
+  highlighted: boolean;
+  onSelect: () => void;
+}) {
+  const pulseRef = useRef<THREE.Mesh>(null);
+  const tubeMatRef = useRef<THREE.MeshStandardMaterial>(null);
+
+  const { curve, tubeGeo } = useMemo(() => {
+    const yBus = deckY - (isRebarQuadruped ? 0.02 : isQuadruped ? 0.09 : 0.05);
+    const zSide = isRebarQuadruped ? W * 0.25 : isQuadruped ? W * 0.28 : W * 0.42;
+    const pts = [
+      new THREE.Vector3(-0.08, yBus, 0), // 48V LiFePO4 + 50 Ohm pre-charge
+      new THREE.Vector3(L * 0.22, yBus + 0.04, zSide * 0.7), // Front VESC ESC
+      new THREE.Vector3(0.02, deckY + 0.03, zSide), // 60 Ohm CAN-FD + STM32 safety PCB
+      new THREE.Vector3(-L * 0.22, deckY + 0.08, zSide * 0.5), // Rear VESC / DC-DC
+      new THREE.Vector3(-L * 0.14, deckY + 0.29, 0), // Highest-point H2 sensor
+    ];
+    const c = new THREE.CatmullRomCurve3(pts);
+    const g = new THREE.TubeGeometry(c, 48, 0.0085, 8, false);
+    return { curve: c, tubeGeo: g };
+  }, [L, W, deckY, isRebarQuadruped, isQuadruped]);
+
+  useEffect(() => {
+    return () => {
+      tubeGeo.dispose();
+    };
+  }, [tubeGeo]);
+
+  useFrame((state) => {
+    const t = (state.clock.elapsedTime * 0.35) % 1;
+    if (pulseRef.current) {
+      const pos = curve.getPointAt(t);
+      pulseRef.current.position.copy(pos);
+    }
+    if (tubeMatRef.current) {
+      tubeMatRef.current.emissiveIntensity =
+        (highlighted ? 1.1 : 0.75) + Math.sin(state.clock.elapsedTime * 4) * 0.22;
+    }
+  });
+
+  return (
+    <group
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect();
+      }}
+    >
+      <mesh geometry={tubeGeo}>
+        <meshStandardMaterial
+          ref={tubeMatRef}
+          color={highlighted ? '#22d3ee' : '#38bdf8'}
+          emissive={highlighted ? '#22d3ee' : '#0ea5e9'}
+          emissiveIntensity={0.85}
+          roughness={0.25}
+        />
+      </mesh>
+      <mesh ref={pulseRef}>
+        <sphereGeometry args={[0.019, 12, 12]} />
+        <meshStandardMaterial
+          color="#fde047"
+          emissive="#facc15"
+          emissiveIntensity={1.4}
+        />
+      </mesh>
+    </group>
   );
 }
 
@@ -98,7 +194,47 @@ export function ModularRobotMesh({
   onPartClick,
 }: ModularRobotMeshProps) {
   const storePowertrainMode = useAppStore((s) => s.rebarH2ArmCert.powertrainMode);
+  const armKinematics = useAppStore((s) => s.armKinematics);
+  const assemblyManualStep = useAppStore((s) => s.assemblyManualStep);
+  const highlightedPartIds = useAppStore((s) => s.highlightedPartIds);
+  const selectBomPart = useAppStore((s) => s.selectBomPart);
   const activePowertrain = powertrainMode ?? storePowertrainMode;
+
+  const isHighlighted = useMemo(() => {
+    const lower = highlightedPartIds.map((id) => id.toUpperCase());
+    return (exactIds: string[], prefixes: string[] = []): boolean =>
+      lower.some(
+        (id) =>
+          exactIds.some((ex) => id === ex.toUpperCase()) ||
+          prefixes.some((pf) => id.startsWith(pf.toUpperCase()))
+      );
+  }, [highlightedPartIds]);
+
+  const frameHl = isHighlighted(
+    ['FRAME', 'RBT_CHASSIS_FRAME', 'REBAR_A706_TRUSS', 'WELD_BARS_6M', 'HW_GRADE8_BOLTS'],
+    ['RBT-WLD', 'RBT-RBR']
+  );
+  const deckHl = isHighlighted(
+    ['DECK', 'RBT_CHASSIS_DECK', 'WOOD_SHEET_SPRUCE_18', 'HW_NYLOCK_NUTS'],
+    ['RBT-WOOD']
+  );
+  const hubsHl = isHighlighted(
+    ['HUBS', 'RBT_WHEEL_HUB', 'RBT_BLDC_DRIVE', 'MACH_BAR_3M', 'HW_NYLOCK_NUTS'],
+    ['MCH-RBT', 'DRV-']
+  );
+  const laserPlateHl = isHighlighted(
+    ['LASER_PLATE', 'LASER_STEEL_4MM', 'LASER_ACRYLIC_6MM', 'RBT_ROS2_LIDAR'],
+    ['RBT-LSR-ISO', 'RBT-ACR', 'CMP-']
+  );
+  const batteryHl = isHighlighted(
+    ['BATTERY', 'RBT_48V_BATTERY', 'RBT_STM32_SAFETY', 'HW_8AWG_HARNESS', 'HW_ANL_MIDI_FUSES'],
+    ['PWR-', 'SAF-']
+  );
+  const armHl = isHighlighted(
+    ['PAYLOAD', 'RBT_PAYLOAD_BAY', 'RBT_4DOF_ARM', 'LASER_STEEL_6_35MM', 'HW_CLEVIS_PINS', 'HW_SLEWING_RING_BOLTS'],
+    ['ARM-', 'RBT-LSR6', 'PAY-']
+  );
+  const h2Hl = isHighlighted(['RBT_H2_PEM_BAY'], ['H2-']);
 
   const base = ROBOT_BASES[config.baseId];
   const payload = ROBOT_PAYLOADS[config.payloadId];
@@ -122,14 +258,21 @@ export function ModularRobotMesh({
     return [-L * 0.35, L * 0.35];
   }, [L, base.wheelCount]);
 
-  // Colors derived from material choice
-  const bodyColor = mat.primaryColor;
-  const woodColor = '#d9b98b';
-  const woodEdge = '#9c7344';
-  const steelColor = config.chassisMaterial === 'BIRCH_PLY_DIY' ? '#b89260' : '#475569';
-  const laserPlateColor = config.chassisMaterial === 'ALUMINUM_COMPOSITE' ? '#cbd5e1' : '#334155';
-  const rebarColor = rebarTrapActive ? '#b45309' : '#3a414c';
-  const gussetColor = '#272f3a';
+  // Colors derived from material choice & cyan BOM highlight
+  const bodyColor = frameHl ? '#22d3ee' : mat.primaryColor;
+  const woodColor = deckHl ? '#22d3ee' : '#d9b98b';
+  const woodEdge = deckHl ? '#06b6d4' : '#9c7344';
+  const steelColor = frameHl ? '#22d3ee' : config.chassisMaterial === 'BIRCH_PLY_DIY' ? '#b89260' : '#475569';
+  const laserPlateColor = laserPlateHl ? '#22d3ee' : config.chassisMaterial === 'ALUMINUM_COMPOSITE' ? '#cbd5e1' : '#334155';
+  const rebarColor = frameHl ? '#22d3ee' : rebarTrapActive ? '#b45309' : '#3a414c';
+  const armRebarColor = armHl ? '#22d3ee' : rebarColor;
+  const gussetColor = frameHl ? '#0891b2' : '#272f3a';
+  const showHarness = assemblyManualStep === 5 || exp > 0.08 || batteryHl;
+
+  const slewRad = THREE.MathUtils.degToRad(armKinematics.slewDeg);
+  const shoulderRad = THREE.MathUtils.degToRad(armKinematics.shoulderDeg - 35) + 0.22;
+  const elbowRad = THREE.MathUtils.degToRad(armKinematics.elbowDeg + 45) - 1.62;
+  const wristRad = THREE.MathUtils.degToRad(armKinematics.wristDeg) - 1.2;
 
   return (
     <group position={position} rotation={rotation} scale={scale}>
@@ -141,6 +284,10 @@ export function ModularRobotMesh({
           position={[0, deckY - 0.04, 0]}
           onClick={(e) => {
             e.stopPropagation();
+            selectBomPart(
+              isRebarQuadruped ? 'REBAR_A706_TRUSS' : 'WELD_BARS_6M',
+              ['FRAME', 'RBT_CHASSIS_FRAME', 'HW_GRADE8_BOLTS']
+            );
             onPartClick?.('FRAME');
           }}
         >
@@ -235,6 +382,8 @@ export function ModularRobotMesh({
                   color={bodyColor}
                   metalness={mat.metalness}
                   roughness={mat.roughness}
+                  emissive={frameHl ? '#22d3ee' : '#000000'}
+                  emissiveIntensity={frameHl ? 0.85 : 0}
                 />
               </mesh>
               {/* Rounded Front & Rear Nose Caps matching CNC plywood dog silhouette */}
@@ -320,6 +469,8 @@ export function ModularRobotMesh({
                     color={steelColor}
                     metalness={config.chassisMaterial === 'BIRCH_PLY_DIY' ? 0.08 : 0.65}
                     roughness={config.chassisMaterial === 'BIRCH_PLY_DIY' ? 0.78 : 0.36}
+                    emissive={frameHl ? '#22d3ee' : '#000000'}
+                    emissiveIntensity={frameHl ? 0.85 : 0}
                   />
                 </mesh>
               ))}
@@ -330,6 +481,8 @@ export function ModularRobotMesh({
                     color={steelColor}
                     metalness={config.chassisMaterial === 'BIRCH_PLY_DIY' ? 0.08 : 0.65}
                     roughness={config.chassisMaterial === 'BIRCH_PLY_DIY' ? 0.78 : 0.36}
+                    emissive={frameHl ? '#22d3ee' : '#000000'}
+                    emissiveIntensity={frameHl ? 0.85 : 0}
                   />
                 </mesh>
               ))}
@@ -346,6 +499,7 @@ export function ModularRobotMesh({
           position={[0, deckY + (isRebarQuadruped ? 0.065 : isQuadruped ? 0.075 : 0.015) + exp * 0.16, 0]}
           onClick={(e) => {
             e.stopPropagation();
+            selectBomPart('WOOD_SHEET_SPRUCE_18', ['DECK', 'RBT_CHASSIS_DECK', 'HW_NYLOCK_NUTS']);
             onPartClick?.('DECK');
           }}
         >
@@ -358,9 +512,11 @@ export function ModularRobotMesh({
               ]}
             />
             <meshStandardMaterial
-              color={isRebarQuadruped ? '#272f3a' : woodColor}
+              color={deckHl ? '#22d3ee' : isRebarQuadruped ? '#272f3a' : woodColor}
               roughness={isRebarQuadruped ? 0.45 : 0.76}
               metalness={isRebarQuadruped ? 0.72 : 0.04}
+              emissive={deckHl ? '#22d3ee' : '#000000'}
+              emissiveIntensity={deckHl ? 0.85 : 0}
             />
           </mesh>
           {/* Half-milled 9 mm battery/controller recessed pocket outline */}
@@ -378,6 +534,12 @@ export function ModularRobotMesh({
         position={[0, deckY - (isRebarQuadruped ? 0.04 : isQuadruped ? 0.15 : 0.08) - exp * 0.14, 0]}
         onClick={(e) => {
           e.stopPropagation();
+          selectBomPart('RBT_48V_BATTERY', [
+            'BATTERY',
+            'RBT_STM32_SAFETY',
+            'HW_8AWG_HARNESS',
+            'HW_ANL_MIDI_FUSES',
+          ]);
           onPartClick?.('BATTERY');
         }}
       >
@@ -385,9 +547,11 @@ export function ModularRobotMesh({
         <mesh castShadow>
           <boxGeometry args={[L * 0.38, 0.085, isRebarQuadruped || isQuadruped ? W * 0.42 : W * 0.52]} />
           <meshStandardMaterial
-            color={assemblyMask.powerConnected ? '#0f172a' : '#334155'}
+            color={batteryHl ? '#22d3ee' : assemblyMask.powerConnected ? '#0f172a' : '#334155'}
             roughness={0.45}
             metalness={0.35}
+            emissive={batteryHl ? '#22d3ee' : '#000000'}
+            emissiveIntensity={batteryHl ? 0.85 : 0}
           />
         </mesh>
         {/* 48V Status Strip */}
@@ -438,6 +602,7 @@ export function ModularRobotMesh({
         <group
           onClick={(e) => {
             e.stopPropagation();
+            selectBomPart('RBT_BLDC_DRIVE', ['HUBS', 'RBT_WHEEL_HUB', 'MACH_BAR_3M', 'HW_NYLOCK_NUTS']);
             onPartClick?.('HUBS');
           }}
         >
@@ -506,7 +671,13 @@ export function ModularRobotMesh({
                             {/* Metallic 1000W Hub Motor Rim */}
                             <mesh rotation={[Math.PI / 2, 0, 0]}>
                               <cylinderGeometry args={[wheelR * 0.56, wheelR * 0.56, 0.078, 16]} />
-                              <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.25} />
+                              <meshStandardMaterial
+                                color={hubsHl ? '#22d3ee' : '#94a3b8'}
+                                metalness={0.85}
+                                roughness={0.25}
+                                emissive={hubsHl ? '#22d3ee' : '#000000'}
+                                emissiveIntensity={hubsHl ? 0.85 : 0}
+                              />
                             </mesh>
                             <mesh rotation={[Math.PI / 2, 0, 0]}>
                               <cylinderGeometry args={[wheelR * 0.28, wheelR * 0.28, 0.084, 14]} />
@@ -558,7 +729,13 @@ export function ModularRobotMesh({
                             </mesh>
                             <mesh rotation={[Math.PI / 2, 0, 0]}>
                               <cylinderGeometry args={[wheelR * 0.56, wheelR * 0.56, 0.054, 16]} />
-                              <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.22} />
+                              <meshStandardMaterial
+                                color={hubsHl ? '#22d3ee' : '#cbd5e1'}
+                                metalness={0.85}
+                                roughness={0.22}
+                                emissive={hubsHl ? '#22d3ee' : '#000000'}
+                                emissiveIntensity={hubsHl ? 0.85 : 0}
+                              />
                             </mesh>
                             <mesh position={[0, 0, side * 0.028]}>
                               <boxGeometry args={[wheelR * 0.9, 0.016, 0.006]} />
@@ -582,7 +759,13 @@ export function ModularRobotMesh({
                         </mesh>
                         <mesh rotation={[Math.PI / 2, 0, 0]}>
                           <cylinderGeometry args={[wheelR * 0.54, wheelR * 0.54, 0.078, 16]} />
-                          <meshStandardMaterial color="#cbd5e1" metalness={0.82} roughness={0.25} />
+                          <meshStandardMaterial
+                            color={hubsHl ? '#22d3ee' : '#cbd5e1'}
+                            metalness={0.82}
+                            roughness={0.25}
+                            emissive={hubsHl ? '#22d3ee' : '#000000'}
+                            emissiveIntensity={hubsHl ? 0.85 : 0}
+                          />
                         </mesh>
                         <mesh position={[0, 0, side * 0.041]}>
                           <boxGeometry args={[wheelR * 0.92, 0.02, 0.008]} />
@@ -606,13 +789,24 @@ export function ModularRobotMesh({
           position={[0, deckY + (isRebarQuadruped ? 0.078 : isQuadruped ? 0.10 : 0.04) + exp * 0.34, 0]}
           onClick={(e) => {
             e.stopPropagation();
+            selectBomPart('LASER_STEEL_4MM', [
+              'LASER_PLATE',
+              'LASER_ACRYLIC_6MM',
+              'RBT_ROS2_LIDAR',
+            ]);
             onPartClick?.('LASER_PLATE');
           }}
         >
           {/* 4 mm / 1/4" Fiber-Laser Cut Universal Quick-Swap ISO Plate */}
           <mesh castShadow>
             <boxGeometry args={[0.36, 0.014, 0.34]} />
-            <meshStandardMaterial color={laserPlateColor} metalness={0.78} roughness={0.3} />
+            <meshStandardMaterial
+              color={laserPlateColor}
+              metalness={0.78}
+              roughness={0.3}
+              emissive={laserPlateHl ? '#22d3ee' : '#000000'}
+              emissiveIntensity={laserPlateHl ? 0.85 : 0}
+            />
           </mesh>
           {[-0.14, 0.14].map((px) =>
             [-0.13, 0.13].map((pz) => (
@@ -665,21 +859,37 @@ export function ModularRobotMesh({
           position={[0, deckY + (isRebarQuadruped ? 0.088 : isQuadruped ? 0.115 : 0.055) + exp * 0.56, 0]}
           onClick={(e) => {
             e.stopPropagation();
+            selectBomPart(
+              config.payloadId === 'REBAR_4DOF_ARM' ? 'RBT_4DOF_ARM' : 'RBT_PAYLOAD_BAY',
+              ['PAYLOAD', 'HW_CLEVIS_PINS', 'HW_SLEWING_RING_BOLTS', 'LASER_STEEL_6_35MM']
+            );
             onPartClick?.('PAYLOAD');
           }}
         >
           {config.payloadId === 'REBAR_4DOF_ARM' && (
             <group>
-              {/* A. FRONT-MOUNTED 150 MM SLEWING RING + 4-DOF REBAR-TRUSS MANIPULATOR */}
-              <group position={[L * 0.22, 0, 0]}>
+              {/* A. FRONT-MOUNTED 150 MM SLEWING RING + 4-DOF REBAR-TRUSS MANIPULATOR (Live Articulated!) */}
+              <group position={[L * 0.22, 0, 0]} rotation={[0, slewRad, 0]}>
                 {/* 150 mm Slewing Ring Bearing & Worm-Gear Base */}
                 <mesh position={[0, 0.024, 0]} castShadow>
                   <cylinderGeometry args={[0.085, 0.095, 0.048, 24]} />
-                  <meshStandardMaterial color="#475569" metalness={0.85} roughness={0.25} />
+                  <meshStandardMaterial
+                    color={armHl ? '#22d3ee' : '#475569'}
+                    metalness={0.85}
+                    roughness={0.25}
+                    emissive={armHl ? '#22d3ee' : '#000000'}
+                    emissiveIntensity={armHl ? 0.85 : 0}
+                  />
                 </mesh>
                 <mesh position={[0, 0.052, 0]}>
                   <cylinderGeometry args={[0.068, 0.068, 0.014, 20]} />
-                  <meshStandardMaterial color="#94a3b8" metalness={0.9} roughness={0.2} />
+                  <meshStandardMaterial
+                    color={armHl ? '#22d3ee' : '#94a3b8'}
+                    metalness={0.9}
+                    roughness={0.2}
+                    emissive={armHl ? '#22d3ee' : '#000000'}
+                    emissiveIntensity={armHl ? 0.85 : 0}
+                  />
                 </mesh>
                 {/* Worm-Gear Slew Drive Motor + Encoder */}
                 <mesh position={[-0.085, 0.036, 0.045]} rotation={[0, 0, Math.PI / 2]} castShadow>
@@ -690,7 +900,13 @@ export function ModularRobotMesh({
                 {[-0.048, 0.048].map((sz, si) => (
                   <mesh key={`turret-cheek-${si}`} position={[0, 0.095, sz]} castShadow>
                     <boxGeometry args={[0.11, 0.09, 0.012]} />
-                    <meshStandardMaterial color={gussetColor} metalness={0.78} roughness={0.35} />
+                    <meshStandardMaterial
+                      color={armHl ? '#22d3ee' : gussetColor}
+                      metalness={0.78}
+                      roughness={0.35}
+                      emissive={armHl ? '#22d3ee' : '#000000'}
+                      emissiveIntensity={armHl ? 0.85 : 0}
+                    />
                   </mesh>
                 ))}
                 {/* Shoulder Pivot Pin */}
@@ -699,8 +915,8 @@ export function ModularRobotMesh({
                   <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
                 </mesh>
 
-                {/* Boom Link (Welded #4 Rebar Space-Frame Boom leaning upward-back then elbow forward) */}
-                <group position={[0, 0.115, 0]} rotation={[0, 0, 0.22]}>
+                {/* Boom Link (Welded #4 Rebar Space-Frame Boom articulated by armKinematics.shoulderDeg) */}
+                <group position={[0, 0.115, 0]} rotation={[0, 0, shoulderRad]}>
                   {[
                     [-0.035, -0.032],
                     [0.035, -0.032],
@@ -712,14 +928,16 @@ export function ModularRobotMesh({
                       start={[bx, 0, bz]}
                       end={[bx * 0.85, 0.34, bz * 0.85]}
                       radius={0.007}
-                      color={rebarColor}
+                      color={armRebarColor}
+                      emissive={armHl ? '#22d3ee' : '#000000'}
+                      emissiveIntensity={armHl ? 0.85 : 0}
                     />
                   ))}
                   {/* Diagonal Boom Truss Lacing */}
-                  <RebarStrut start={[-0.035, 0.04, 0.032]} end={[0.032, 0.18, 0.03]} radius={0.0055} color={rebarColor} />
-                  <RebarStrut start={[0.032, 0.18, 0.03]} end={[-0.03, 0.32, 0.028]} radius={0.0055} color={rebarColor} />
-                  <RebarStrut start={[0.035, 0.04, -0.032]} end={[-0.032, 0.18, -0.03]} radius={0.0055} color={rebarColor} />
-                  <RebarStrut start={[-0.032, 0.18, -0.03]} end={[0.03, 0.32, -0.028]} radius={0.0055} color={rebarColor} />
+                  <RebarStrut start={[-0.035, 0.04, 0.032]} end={[0.032, 0.18, 0.03]} radius={0.0055} color={armRebarColor} emissive={armHl ? '#22d3ee' : '#000000'} emissiveIntensity={armHl ? 0.85 : 0} />
+                  <RebarStrut start={[0.032, 0.18, 0.03]} end={[-0.03, 0.32, 0.028]} radius={0.0055} color={armRebarColor} emissive={armHl ? '#22d3ee' : '#000000'} emissiveIntensity={armHl ? 0.85 : 0} />
+                  <RebarStrut start={[0.035, 0.04, -0.032]} end={[-0.032, 0.18, -0.03]} radius={0.0055} color={armRebarColor} emissive={armHl ? '#22d3ee' : '#000000'} emissiveIntensity={armHl ? 0.85 : 0} />
+                  <RebarStrut start={[-0.032, 0.18, -0.03]} end={[0.03, 0.32, -0.028]} radius={0.0055} color={armRebarColor} emissive={armHl ? '#22d3ee' : '#000000'} emissiveIntensity={armHl ? 0.85 : 0} />
 
                   {/* Boom Linear Actuator (24V/48V 3000N Feedback Cylinder) */}
                   <group position={[-0.075, 0.12, 0]} rotation={[0, 0, -0.18]}>
@@ -744,8 +962,8 @@ export function ModularRobotMesh({
                       <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
                     </mesh>
 
-                    {/* Forearm Rebar-Truss Link extending forward (+X) */}
-                    <group rotation={[0, 0, -1.62]}>
+                    {/* Forearm Rebar-Truss Link articulated by armKinematics.elbowDeg */}
+                    <group rotation={[0, 0, elbowRad]}>
                       {[
                         [-0.03, -0.026],
                         [0.03, -0.026],
@@ -757,12 +975,14 @@ export function ModularRobotMesh({
                           start={[fx, 0, fz]}
                           end={[fx * 0.72, 0.33, fz * 0.72]}
                           radius={0.0065}
-                          color={rebarColor}
+                          color={armRebarColor}
+                          emissive={armHl ? '#22d3ee' : '#000000'}
+                          emissiveIntensity={armHl ? 0.85 : 0}
                         />
                       ))}
-                      <RebarStrut start={[-0.028, 0.04, 0.024]} end={[0.024, 0.18, 0.022]} radius={0.005} color={rebarColor} />
-                      <RebarStrut start={[0.024, 0.18, 0.022]} end={[-0.022, 0.31, 0.02]} radius={0.005} color={rebarColor} />
-                      <RebarStrut start={[0.028, 0.04, -0.024]} end={[-0.024, 0.18, -0.022]} radius={0.005} color={rebarColor} />
+                      <RebarStrut start={[-0.028, 0.04, 0.024]} end={[0.024, 0.18, 0.022]} radius={0.005} color={armRebarColor} emissive={armHl ? '#22d3ee' : '#000000'} emissiveIntensity={armHl ? 0.85 : 0} />
+                      <RebarStrut start={[0.024, 0.18, 0.022]} end={[-0.022, 0.31, 0.02]} radius={0.005} color={armRebarColor} emissive={armHl ? '#22d3ee' : '#000000'} emissiveIntensity={armHl ? 0.85 : 0} />
+                      <RebarStrut start={[0.028, 0.04, -0.024]} end={[-0.024, 0.18, -0.022]} radius={0.005} color={armRebarColor} emissive={armHl ? '#22d3ee' : '#000000'} emissiveIntensity={armHl ? 0.85 : 0} />
 
                       {/* Dorsal Forearm Linear Actuator (1500N Feedback) */}
                       <group position={[-0.058, 0.12, 0]} rotation={[0, 0, -0.1]}>
@@ -776,8 +996,8 @@ export function ModularRobotMesh({
                         </mesh>
                       </group>
 
-                      {/* Wrist Joint, ISO 9409-1 Quick-Change Flange & Parallel Claw Gripper */}
-                      <group position={[0, 0.33, 0]} rotation={[0, 0, -1.2]}>
+                      {/* Wrist Joint, ISO 9409-1 Quick-Change Flange & Parallel Claw Gripper articulated by armKinematics.wristDeg */}
+                      <group position={[0, 0.33, 0]} rotation={[0, 0, wristRad]}>
                         {/* Wrist housing */}
                         <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
                           <cylinderGeometry args={[0.032, 0.032, 0.068, 16]} />
@@ -828,13 +1048,26 @@ export function ModularRobotMesh({
               </group>
 
               {/* B. DORSAL OPEN-TOP FINNED AIR-COOLED PEM FUEL CELL STACK OR BATTERY PACK */}
-              <group position={[-L * 0.14, 0.015, 0]}>
+              <group
+                position={[-L * 0.14, 0.015, 0]}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  selectBomPart('RBT_H2_PEM_BAY', ['RBT_H2_PEM_BAY', 'RBT_48V_BATTERY']);
+                  onPartClick?.('PAYLOAD');
+                }}
+              >
                 {activePowertrain === 'H2_HYBRID' ? (
                   <group>
                     {/* Main PEM Stack End Manifold Plates */}
                     <mesh position={[0, 0.095, 0]} castShadow>
                       <boxGeometry args={[0.31, 0.155, 0.21]} />
-                      <meshStandardMaterial color="#94a3b8" metalness={0.82} roughness={0.28} />
+                      <meshStandardMaterial
+                        color={h2Hl ? '#22d3ee' : '#94a3b8'}
+                        metalness={0.82}
+                        roughness={0.28}
+                        emissive={h2Hl ? '#22d3ee' : '#000000'}
+                        emissiveIntensity={h2Hl ? 0.85 : 0}
+                      />
                     </mesh>
                     {/* Iconic Air-Cooled Aluminum Fin Array */}
                     {Array.from({ length: 11 }).map((_, fi) => (
@@ -1030,6 +1263,29 @@ export function ModularRobotMesh({
             </group>
           )}
         </group>
+      )}
+
+      {/* ================================================================ */}
+      {/* 7. ANIMATED 48V + 50 OHM PRECHARGE -> VESC -> 60 OHM CAN-FD ->   */}
+      {/*    STM32 SAFETY LOOP -> HIGHEST-POINT H2 SENSOR WIRING HARNESS   */}
+      {/* ================================================================ */}
+      {showHarness && (
+        <WiringHarnessSpline
+          L={L}
+          W={W}
+          deckY={deckY}
+          isRebarQuadruped={isRebarQuadruped}
+          isQuadruped={isQuadruped}
+          highlighted={batteryHl || h2Hl}
+          onSelect={() => {
+            selectBomPart('HW_8AWG_HARNESS', [
+              'RBT_48V_BATTERY',
+              'RBT_STM32_SAFETY',
+              'HW_ANL_MIDI_FUSES',
+            ]);
+            onPartClick?.('BATTERY');
+          }}
+        />
       )}
     </group>
   );

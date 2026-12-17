@@ -15,6 +15,8 @@ import {
 } from '../../domain/instructor/npcGuide';
 import { useAppStore } from '../../state/useAppStore';
 import { NestedSheetMesh } from './NestedSheetMesh';
+import { StepHighlightHalo } from './StepHighlightHalo';
+import { WorkshopEnvironment } from './WorkshopEnvironment';
 
 /**
  * Full-scale (1 unit = 1 meter) procedural 3-axis 2440x1220 mm WikiHouse CNC router bay.
@@ -70,7 +72,13 @@ export function CNCRouterRig() {
   const torqueCollet = useAppStore((s) => s.torqueCollet);
   const probeXyzZero = useAppStore((s) => s.probeXyzZero);
   const toggleEStop = useAppStore((s) => s.toggleEStop);
+  const resolveTimedDrillByEStop = useAppStore((s) => s.resolveTimedDrillByEStop);
   const tickCutSimulation = useAppStore((s) => s.tickCutSimulation);
+
+  const handlePhysicalEStopClick = () => {
+    resolveTimedDrillByEStop();
+    toggleEStop();
+  };
 
   const spindleShaftRef = useRef<THREE.Mesh>(null);
   const gantryGroupRef = useRef<THREE.Group>(null);
@@ -286,16 +294,11 @@ export function CNCRouterRig() {
 
   return (
     <group>
-      {/* Microfactory Concrete Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-        <planeGeometry args={[18, 16]} />
-        <meshStandardMaterial color="#111827" roughness={0.92} />
-      </mesh>
-      {/* Yellow Safety Perimeter Floor Tape around CNC Envelope */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 0]}>
-        <ringGeometry args={[2.18, 2.24, 4]} />
-        <meshBasicMaterial color="#eab308" transparent opacity={0.45} />
-      </mesh>
+      {/* Upgraded Workshop Environment (Brushed Concrete + Hazard Tape + Overhead Lights) */}
+      <WorkshopEnvironment floorSize={[18, 16]} zoneSize={[5.2, 3.8]} />
+
+      {/* Current Linear Step Pulsing 3D Halo & Pointer */}
+      <StepHighlightHalo bayId="WOOD_CNC" />
 
       {/* Industrial Welded Steel CNC Bed Frame (2.7 m x 1.48 m x 0.80 m) */}
       <group position={[0, 0, 0]}>
@@ -550,7 +553,7 @@ export function CNCRouterRig() {
           position={[0, eStopLatched ? 1.085 : 1.11, 0.04]}
           onClick={(e) => {
             e.stopPropagation();
-            toggleEStop();
+            handlePhysicalEStopClick();
           }}
         >
           <cylinderGeometry args={[0.048, 0.04, 0.04, 24]} />
@@ -567,7 +570,7 @@ export function CNCRouterRig() {
           bg={eStopLatched ? '#dc2626' : vacuumLeakFaultActive ? '#7f1d1d' : '#0f172a'}
           border={eStopLatched || vacuumLeakFaultActive ? '#f87171' : '#f59e0b'}
           color={eStopLatched ? '#ffffff' : '#fde68a'}
-          onClick={toggleEStop}
+          onClick={handlePhysicalEStopClick}
         />
       </group>
 

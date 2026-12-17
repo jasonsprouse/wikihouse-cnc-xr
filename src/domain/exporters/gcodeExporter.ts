@@ -9,6 +9,7 @@ import type {
   PlacedPart,
 } from '../skylark/types';
 import type { LaserNestedSheet, LinearStockBar } from '../makerspace/types';
+import { getPostProcessorSpec, type PostProcessorId } from './postProcessors';
 
 function fmt(n: number): string {
   return n.toFixed(3);
@@ -98,6 +99,176 @@ function emitCircleCut(
   );
 }
 
+function emitShopBotClosedRectCut(
+  lines: string[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  zDepth: number,
+  safeZ: number
+): void {
+  const x1 = Math.max(0, x);
+  const y1 = Math.max(0, y);
+  const x2 = x1 + Math.max(1, w);
+  const y2 = y1 + Math.max(1, h);
+
+  lines.push(
+    `JZ,${fmt(safeZ)}`,
+    `J2,${fmt(x1)},${fmt(y1)}`,
+    `MZ,${fmt(zDepth)}`,
+    `M2,${fmt(x2)},${fmt(y1)}`,
+    `M2,${fmt(x2)},${fmt(y2)}`,
+    `M2,${fmt(x1)},${fmt(y2)}`,
+    `M2,${fmt(x1)},${fmt(y1)}`,
+    `JZ,${fmt(safeZ)}`
+  );
+}
+
+function emitShopBotCircleCut(
+  lines: string[],
+  cx: number,
+  cy: number,
+  radius: number,
+  zDepth: number,
+  safeZ: number
+): void {
+  const r = Math.max(1, radius);
+  const startX = cx + r;
+  const startY = cy;
+  lines.push(
+    `JZ,${fmt(safeZ)}`,
+    `J2,${fmt(startX)},${fmt(startY)}`,
+    `MZ,${fmt(zDepth)}`,
+    `CG,,${fmt(startX)},${fmt(startY)},${fmt(-r)},0.000,T,1`,
+    `JZ,${fmt(safeZ)}`
+  );
+}
+
+function generateShopBotWoodSbp(
+  sheet: NestedSheet,
+  options: NestingOptions
+): string {
+  const safeZ = 25;
+  const cutThroughDepth = -(STANDARD_SHEET_THICKNESS_MM + SPOILBOARD_PENETRATION_MM);
+  const bitRadius = options.bitDiameterMm / 2;
+  const feedMmMin = Math.max(1000, Math.round(options.feedRateMmMin));
+  const feedMmSec = +(feedMmMin / 60).toFixed(1);
+  const plungeMmSec = +(Math.max(600, Math.round(feedMmMin * 0.28)) / 60).toFixed(1);
+  const passDepths =
+    options.passes === 2
+      ? [+(cutThroughDepth / 2).toFixed(3), cutThroughDepth]
+      : [cutThroughDepth];
+  const spec = getPostProcessorSpec('SHOPBOT');
+
+  const lines: string[] = [
+    `' WIKIHOUSE SKYLARK 2.5D CNC ROUTER TOOLPATH (${spec.label})`,
+    `' SHEET: ${sheet.sheetCode} | MATERIAL: ${sheet.material} (${sheet.sheetWidthMm}x${sheet.sheetHeightMm}x18 MM)`,
+    `' BIT: ${options.bitDiameterMm} MM COMPRESSION | SPINDLE: ${options.spindleRpm} RPM | FEED: ${feedMmMin} MM/MIN | PASSES: ${options.passes}`,
+    `' SEQUENCE: 1_LABELS -> 2_SCREWMARKS -> 5_HALF_MILL_9MM -> 3_INSIDE -> 4_OUTSIDE_LAST`,
+    ...spec.headerLines,
+    spec.toolChangeFmt(1, options.bitDiameterMm),
+    `MS,${feedMmSec},${plungeMmSec}`,
+    `JZ,${fmt(safeZ)}`,
+    ...spec.spindleStartFmt(options.spindleRpm).split('\n'),
+  ];
+
+  // 1. Layer 1: Labels
+  lines.push('', "' === STAGE 1: LAYER 1 PART LABELS (1.0 MM DEEP) ===");
+  for (const placed of sheet.parts) {
+    const lx = placed.xMm + 16;
+    const ly = placed.yMm + placed.placedHeightMm * 0.5;
+    const spanX = Math.min(placed.placedWidthMm - 32, Math.max(24, placed.part.partUid.length * 8));
+    lines.push(
+      `' LABEL ${placed.part.partUid}`,
+      `JZ,${fmt(safeZ)}`,
+      `J2,${fmt(lx)},${fmt(ly)}`,
+      'MZ,-1.000',
+      `M2,${fmt(lx + spanX)},${fmt(ly)}`,
+      `JZ,${fmt(safeZ)}`
+    );
+  }
+
+  // 2. Layer 2: Screw Marks
+  lines.push('', "' === STAGE 2: LAYER 2 SCREW MARKS (1.0 MM PECK) ===");
+  for (const placed of sheet.parts) {
+    for (const feat of placed.part.features) {
+      if (isSuppressedLayer(feat.layer)) continue;
+      if (feat.layer === '2_ANYTOOL_1MMDEEP_SCREWMARKS' || feat.kind === 'SCREW_MARK') {
+        const t = transformFeature(placed, feat);
+        lines.push(`JZ,${fmt(safeZ)}`, `J2,${fmt(t.x)},${fmt(t.y)}`, 'MZ,-1.000', `JZ,${fmt(safeZ)}`);
+      }
+    }
+  }
+
+  // 3. Layer 5: Half-mill pockets
+  lines.push('', "' === STAGE 3: LAYER 5 HALF-MILL POCKETS (9.0 MM INSIDE) ===");
+  for (const placed of sheet.parts) {
+    for (const feat of placed.part.features) {
+      if (isSuppressedLayer(feat.layer)) continue;
+      if (feat.layer === '5_ANYTOOL_HALF_MILL_9MM_INSIDE' || feat.kind === 'HALF_MILL_POCKET') {
+        const t = transformFeature(placed, feat);
+        const insetW = Math.max(4, t.w - bitRadius * 2);
+        const insetH = Math.max(4, t.h - bitRadius * 2);
+        lines.push(`' POCKET ${placed.part.partUid}`);
+        emitShopBotClosedRectCut(lines, t.x + bitRadius, t.y + bitRadius, insetW, insetH, -9.0, safeZ);
+      }
+    }
+  }
+
+  // 4. Layer 3: Inside cuts + dog-bones
+  lines.push('', "' === STAGE 4: LAYER 3 CUT-THROUGH INSIDE (18.3 MM + DOG-BONES) ===");
+  for (const placed of sheet.parts) {
+    for (const feat of placed.part.features) {
+      if (isSuppressedLayer(feat.layer)) continue;
+      if (feat.layer === '3_ANYTOOL_CUTTHROUGH_INSIDE' || feat.kind === 'SLOT' || feat.kind === 'DUCT_HOLE') {
+        const t = transformFeature(placed, feat);
+        for (const zDepth of passDepths) {
+          if (feat.kind === 'DUCT_HOLE') {
+            const cutRadius = Math.max(2, (feat.diameterMm ?? 130) / 2 - bitRadius);
+            lines.push(`' DUCT HOLE ${placed.part.partUid} (Z=${zDepth.toFixed(2)})`);
+            emitShopBotCircleCut(lines, t.x, t.y, cutRadius, zDepth, safeZ);
+          } else {
+            const insetW = Math.max(4, t.w - bitRadius * 2);
+            const insetH = Math.max(4, t.h - bitRadius * 2);
+            lines.push(`' INSIDE SLOT ${placed.part.partUid} (Z=${zDepth.toFixed(2)})`);
+            emitShopBotClosedRectCut(lines, t.x + bitRadius, t.y + bitRadius, insetW, insetH, zDepth, safeZ);
+            const corners: Array<[number, number]> = [
+              [t.x, t.y],
+              [t.x + t.w, t.y],
+              [t.x + t.w, t.y + t.h],
+              [t.x, t.y + t.h],
+            ];
+            for (const [dx, dy] of corners) {
+              lines.push(`J2,${fmt(dx)},${fmt(dy)}`, `MZ,${fmt(zDepth)}`, `JZ,${fmt(safeZ)}`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 5. Layer 4: Outside perimeter LAST
+  lines.push('', "' === STAGE 5: LAYER 4 CUT-THROUGH OUTSIDE (CUT LAST FOR VACUUM HOLD) ===");
+  for (const placed of sheet.parts) {
+    lines.push(`' OUTSIDE PROFILE ${placed.part.partUid} (${placed.part.partRole})`);
+    for (const zDepth of passDepths) {
+      emitShopBotClosedRectCut(
+        lines,
+        Math.max(0, placed.xMm - bitRadius),
+        Math.max(0, placed.yMm - bitRadius),
+        placed.placedWidthMm + bitRadius * 2,
+        placed.placedHeightMm + bitRadius * 2,
+        zDepth,
+        safeZ
+      );
+    }
+  }
+
+  lines.push('', `JZ,${fmt(safeZ)}`, ...spec.footerLines);
+  return lines.join('\n') + '\n';
+}
+
 /**
  * Generates deterministic metric 2.5D CNC router G-code following WikiHouse's
  * strict layer execution sequence:
@@ -110,8 +281,13 @@ function emitCircleCut(
  */
 export function generateWoodCncGcode(
   sheet: NestedSheet,
-  options: NestingOptions
+  options: NestingOptions,
+  postProcessorId: PostProcessorId = 'GRBL_LINUXCNC'
 ): string {
+  if (postProcessorId === 'SHOPBOT') {
+    return generateShopBotWoodSbp(sheet, options);
+  }
+
   const safeZ = 25;
   const cutThroughDepth = -(STANDARD_SHEET_THICKNESS_MM + SPOILBOARD_PENETRATION_MM);
   const bitRadius = options.bitDiameterMm / 2;
@@ -123,21 +299,37 @@ export function generateWoodCncGcode(
       ? [+(cutThroughDepth / 2).toFixed(3), cutThroughDepth]
       : [cutThroughDepth];
 
-  const lines: string[] = [
-    `; WIKIHOUSE SKYLARK 2.5D CNC ROUTER TOOLPATH`,
-    `; SHEET: ${sheet.sheetCode} | MATERIAL: ${sheet.material} (${sheet.sheetWidthMm}x${sheet.sheetHeightMm}x18 MM)`,
-    `; BIT: ${options.bitDiameterMm} MM COMPRESSION | SPINDLE: ${options.spindleRpm} RPM | FEED: ${feed} MM/MIN | PASSES: ${options.passes}`,
-    `; PARTS: ${sheet.parts.length} | UTILIZATION: ${sheet.utilizationPct}%`,
-    `; SEQUENCE: 1_LABELS -> 2_SCREWMARKS -> 5_HALF_MILL_9MM -> 3_INSIDE -> 4_OUTSIDE_LAST`,
-    `; REFERENCE & BOUNDARY LAYERS SUPPRESSED`,
-    'G21',
-    'G90',
-    'G17',
-    'G94',
-    `G0 Z${fmt(safeZ)}`,
-    `M3 S${options.spindleRpm}`,
-    'G4 P2.0',
-  ];
+  const isDefaultGrbl = postProcessorId === 'GRBL_LINUXCNC';
+  const spec = getPostProcessorSpec(postProcessorId);
+
+  const lines: string[] = isDefaultGrbl
+    ? [
+        `; WIKIHOUSE SKYLARK 2.5D CNC ROUTER TOOLPATH`,
+        `; SHEET: ${sheet.sheetCode} | MATERIAL: ${sheet.material} (${sheet.sheetWidthMm}x${sheet.sheetHeightMm}x18 MM)`,
+        `; BIT: ${options.bitDiameterMm} MM COMPRESSION | SPINDLE: ${options.spindleRpm} RPM | FEED: ${feed} MM/MIN | PASSES: ${options.passes}`,
+        `; PARTS: ${sheet.parts.length} | UTILIZATION: ${sheet.utilizationPct}%`,
+        `; SEQUENCE: 1_LABELS -> 2_SCREWMARKS -> 5_HALF_MILL_9MM -> 3_INSIDE -> 4_OUTSIDE_LAST`,
+        `; REFERENCE & BOUNDARY LAYERS SUPPRESSED`,
+        'G21',
+        'G90',
+        'G17',
+        'G94',
+        `G0 Z${fmt(safeZ)}`,
+        `M3 S${options.spindleRpm}`,
+        'G4 P2.0',
+      ]
+    : [
+        `; WIKIHOUSE SKYLARK 2.5D CNC ROUTER TOOLPATH (${spec.label})`,
+        `; SHEET: ${sheet.sheetCode} | MATERIAL: ${sheet.material} (${sheet.sheetWidthMm}x${sheet.sheetHeightMm}x18 MM)`,
+        `; BIT: ${options.bitDiameterMm} MM COMPRESSION | SPINDLE: ${options.spindleRpm} RPM | FEED: ${feed} MM/MIN | PASSES: ${options.passes}`,
+        `; PARTS: ${sheet.parts.length} | UTILIZATION: ${sheet.utilizationPct}%`,
+        `; SEQUENCE: 1_LABELS -> 2_SCREWMARKS -> 5_HALF_MILL_9MM -> 3_INSIDE -> 4_OUTSIDE_LAST`,
+        ...spec.headerLines,
+        spec.toolChangeFmt(1, options.bitDiameterMm),
+        `G0 Z${fmt(safeZ)}`,
+        spec.spindleStartFmt(options.spindleRpm),
+        'G4 P2.0',
+      ];
 
   // 1. Layer 1: 1 mm deep part UID scribe
   lines.push('', '; === STAGE 1: LAYER 1 PART LABELS (1.0 MM DEEP) ===');
@@ -273,9 +465,7 @@ export function generateWoodCncGcode(
   lines.push(
     '',
     `G0 Z${fmt(safeZ)}`,
-    'M5',
-    'G28 X0.000 Y0.000',
-    'M30'
+    ...(isDefaultGrbl ? ['M5', 'G28 X0.000 Y0.000', 'M30'] : spec.footerLines)
   );
 
   return lines.join('\n') + '\n';
@@ -283,31 +473,85 @@ export function generateWoodCncGcode(
 
 /**
  * Generates a CNC fiber-laser / plasma / CO2 laser cutting toolpath with
- * pierce M3/M5 commands, sheet metadata, internal hole pierces, and perimeter cuts.
+ * pierce M3/M4/M5 commands, sheet metadata, internal hole pierces, lead-ins,
+ * kerf compensation, and perimeter cuts.
  */
-export function generateLaserGcode(sheet: LaserNestedSheet): string {
+export function generateLaserGcode(
+  sheet: LaserNestedSheet,
+  postProcessorId: PostProcessorId = 'GRBL_LINUXCNC',
+  options?: { kerfMm?: number; leadInMm?: number }
+): string {
   const isAcrylic = sheet.material === 'CAST_ACRYLIC_6MM';
   const isThickSteel = sheet.material === 'MILD_STEEL_6_35MM';
   const feedRate = isAcrylic ? 1200 : isThickSteel ? 2100 : 3200;
   const powerS = isAcrylic ? 850 : 1000;
+  const kerfMm = options?.kerfMm ?? 0.18;
+  const halfKerf = kerfMm / 2;
+  const leadInMm = options?.leadInMm ?? 3.0;
   const processLabel = isAcrylic
     ? '150W CO2 LASER (COMPRESSED AIR)'
     : isThickSteel
       ? '3KW FIBER LASER / CNC PLASMA (1/4 INCH / 6.35 MM O2)'
       : '3KW FIBER LASER (4 MM MILD STEEL O2)';
 
-  const lines: string[] = [
-    `; WIKIHOUSE MAKERSPACE LASER / PLASMA TOOLPATH`,
-    `; SHEET: ${sheet.sheetCode} | MATERIAL: ${sheet.material} (${sheet.thicknessMm} MM)`,
-    `; PROCESS: ${processLabel}`,
-    `; ENVELOPE: ${sheet.sheetWidthMm}x${sheet.sheetHeightMm} MM | PARTS: ${sheet.parts.length} | PIERCES: ${sheet.pierceCount}`,
-    `; UTILIZATION: ${sheet.utilizationPct}% | CUT LENGTH: ${sheet.cutLengthM} M`,
-    'G21',
-    'G90',
-    'G17',
-    'G94',
-    'G0 X0.000 Y0.000',
-  ];
+  const spec = getPostProcessorSpec(postProcessorId);
+
+  if (postProcessorId === 'SHOPBOT') {
+    const lines: string[] = [
+      `' WIKIHOUSE MAKERSPACE LASER / PLASMA TOOLPATH (${spec.label})`,
+      `' SHEET: ${sheet.sheetCode} | MATERIAL: ${sheet.material} (${sheet.thicknessMm} MM)`,
+      `' PROCESS: ${processLabel} | KERF: ${kerfMm.toFixed(2)} MM | LEAD-IN: ${leadInMm.toFixed(1)} MM`,
+      ...spec.headerLines,
+      `MS,${(feedRate / 60).toFixed(1)},25.0`,
+      'J2,0.000,0.000',
+    ];
+    for (const placed of sheet.parts) {
+      const p = placed.part;
+      lines.push('', `' PART ${p.partUid} | ${p.name}`);
+      const x1 = Math.max(0, placed.xMm - halfKerf);
+      const y1 = Math.max(0, placed.yMm - halfKerf);
+      const x2 = placed.xMm + placed.placedWidthMm + halfKerf;
+      const y2 = placed.yMm + placed.placedHeightMm + halfKerf;
+      const leadX = Math.max(0, x1 - leadInMm);
+      lines.push(
+        `J2,${fmt(leadX)},${fmt(y1)}`,
+        'SO,1,1',
+        `M2,${fmt(x1)},${fmt(y1)}`,
+        `M2,${fmt(x2)},${fmt(y1)}`,
+        `M2,${fmt(x2)},${fmt(y2)}`,
+        `M2,${fmt(x1)},${fmt(y2)}`,
+        `M2,${fmt(x1)},${fmt(y1)}`,
+        'SO,1,0'
+      );
+    }
+    lines.push('', ...spec.footerLines);
+    return lines.join('\n') + '\n';
+  }
+
+  const isDefaultGrbl = postProcessorId === 'GRBL_LINUXCNC';
+  const beamOnCmd = spec.laserPowerFmt(powerS);
+
+  const lines: string[] = isDefaultGrbl
+    ? [
+        `; WIKIHOUSE MAKERSPACE LASER / PLASMA TOOLPATH`,
+        `; SHEET: ${sheet.sheetCode} | MATERIAL: ${sheet.material} (${sheet.thicknessMm} MM)`,
+        `; PROCESS: ${processLabel}`,
+        `; ENVELOPE: ${sheet.sheetWidthMm}x${sheet.sheetHeightMm} MM | PARTS: ${sheet.parts.length} | PIERCES: ${sheet.pierceCount}`,
+        `; UTILIZATION: ${sheet.utilizationPct}% | CUT LENGTH: ${sheet.cutLengthM} M`,
+        'G21',
+        'G90',
+        'G17',
+        'G94',
+        'G0 X0.000 Y0.000',
+      ]
+    : [
+        `; WIKIHOUSE MAKERSPACE LASER / PLASMA TOOLPATH (${spec.label})`,
+        `; SHEET: ${sheet.sheetCode} | MATERIAL: ${sheet.material} (${sheet.thicknessMm} MM)`,
+        `; PROCESS: ${processLabel} | KERF: ${kerfMm.toFixed(2)} MM | LEAD-IN: ${leadInMm.toFixed(1)} MM`,
+        `; ENVELOPE: ${sheet.sheetWidthMm}x${sheet.sheetHeightMm} MM | PARTS: ${sheet.parts.length} | PIERCES: ${sheet.pierceCount}`,
+        ...spec.headerLines,
+        'G0 X0.000 Y0.000',
+      ];
 
   for (const placed of sheet.parts) {
     const p = placed.part;
@@ -326,38 +570,70 @@ export function generateLaserGcode(sheet: LaserNestedSheet): string {
         for (let c = 0; c < cols && emitted < holes; c++) {
           const hx = placed.xMm + ((c + 1) / (cols + 1)) * placed.placedWidthMm;
           const hy = placed.yMm + ((r + 1) / (rows + 1)) * placed.placedHeightMm;
-          const holeR = 4.5;
-          lines.push(
-            `G0 X${fmt(hx + holeR)} Y${fmt(hy)}`,
-            `M3 S${powerS}`,
-            `G4 P0.15`,
-            `G2 X${fmt(hx + holeR)} Y${fmt(hy)} I${fmt(-holeR)} J0.000 F${feedRate}`,
-            'M5'
-          );
+          const holeR = isDefaultGrbl ? 4.5 : Math.max(1.5, 4.5 - halfKerf);
+          if (isDefaultGrbl) {
+            lines.push(
+              `G0 X${fmt(hx + holeR)} Y${fmt(hy)}`,
+              `M3 S${powerS}`,
+              `G4 P0.15`,
+              `G2 X${fmt(hx + holeR)} Y${fmt(hy)} I${fmt(-holeR)} J0.000 F${feedRate}`,
+              'M5'
+            );
+          } else {
+            const leadStartX = Math.max(0, hx + holeR - Math.min(leadInMm, holeR * 0.7));
+            lines.push(
+              `G0 X${fmt(leadStartX)} Y${fmt(hy)}`,
+              beamOnCmd,
+              `G4 P0.15`,
+              `G1 X${fmt(hx + holeR)} Y${fmt(hy)} F${Math.round(feedRate * 0.6)}`,
+              `G2 X${fmt(hx + holeR)} Y${fmt(hy)} I${fmt(-holeR)} J0.000 F${feedRate}`,
+              'M5'
+            );
+          }
           emitted++;
         }
       }
     }
 
     // Outer perimeter cut
-    const x1 = placed.xMm;
-    const y1 = placed.yMm;
-    const x2 = x1 + placed.placedWidthMm;
-    const y2 = y1 + placed.placedHeightMm;
-    lines.push(
-      `; PERIMETER ${p.partUid}`,
-      `G0 X${fmt(x1)} Y${fmt(y1)}`,
-      `M3 S${powerS}`,
-      'G4 P0.20',
-      `G1 X${fmt(x2)} Y${fmt(y1)} F${feedRate}`,
-      `G1 X${fmt(x2)} Y${fmt(y2)}`,
-      `G1 X${fmt(x1)} Y${fmt(y2)}`,
-      `G1 X${fmt(x1)} Y${fmt(y1)}`,
-      'M5'
-    );
+    const x1 = isDefaultGrbl ? placed.xMm : Math.max(0, placed.xMm - halfKerf);
+    const y1 = isDefaultGrbl ? placed.yMm : Math.max(0, placed.yMm - halfKerf);
+    const x2 = (isDefaultGrbl ? placed.xMm : placed.xMm) + placed.placedWidthMm + (isDefaultGrbl ? 0 : halfKerf);
+    const y2 = (isDefaultGrbl ? placed.yMm : placed.yMm) + placed.placedHeightMm + (isDefaultGrbl ? 0 : halfKerf);
+
+    if (isDefaultGrbl) {
+      lines.push(
+        `; PERIMETER ${p.partUid}`,
+        `G0 X${fmt(x1)} Y${fmt(y1)}`,
+        `M3 S${powerS}`,
+        'G4 P0.20',
+        `G1 X${fmt(x2)} Y${fmt(y1)} F${feedRate}`,
+        `G1 X${fmt(x2)} Y${fmt(y2)}`,
+        `G1 X${fmt(x1)} Y${fmt(y2)}`,
+        `G1 X${fmt(x1)} Y${fmt(y1)}`,
+        'M5'
+      );
+    } else {
+      const leadStartX = Math.max(0, x1 - leadInMm);
+      lines.push(
+        `; PERIMETER ${p.partUid} (KERF +${halfKerf.toFixed(3)} MM, LEAD-IN ${leadInMm.toFixed(1)} MM)`,
+        `G0 X${fmt(leadStartX)} Y${fmt(y1)}`,
+        beamOnCmd,
+        'G4 P0.20',
+        `G1 X${fmt(x1)} Y${fmt(y1)} F${Math.round(feedRate * 0.7)}`,
+        `G1 X${fmt(x2)} Y${fmt(y1)} F${feedRate}`,
+        `G1 X${fmt(x2)} Y${fmt(y2)}`,
+        `G1 X${fmt(x1)} Y${fmt(y2)}`,
+        `G1 X${fmt(x1)} Y${fmt(y1)}`,
+        'M5'
+      );
+    }
   }
 
-  lines.push('', 'M5', 'G0 X0.000 Y0.000', 'G28', 'M30');
+  lines.push(
+    '',
+    ...(isDefaultGrbl ? ['M5', 'G0 X0.000 Y0.000', 'G28', 'M30'] : spec.footerLines)
+  );
   return lines.join('\n') + '\n';
 }
 

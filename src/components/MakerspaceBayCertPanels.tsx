@@ -1,21 +1,226 @@
 import {
   AlertOctagon,
   Award,
+  CheckCircle2,
   Flame,
+  Gauge,
   Pause,
   Play,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Timer,
   Wrench,
 } from 'lucide-react';
+import {
+  INSPECTION_TOOL_SPECS,
+  sampleInspectionProbe,
+} from '../domain/certification/inspectionTools';
+import {
+  evaluateTimedDrillOutcome,
+  formatDrillCountdown,
+  getRecommendedDrillFaultForBay,
+} from '../domain/certification/timedDrills';
 import {
   evaluateMachiningPhysics,
   evaluateWeldPhysics,
   type LaserMaterialCandidate,
 } from '../domain/makerspace/makerspaceCertification';
-import { useAppStore } from '../state/useAppStore';
+import type { CertificationBayId } from '../domain/tracks/trackRegistry';
+import {
+  useAppStore,
+  type InspectionToolId,
+  type TimedDrillFaultKind,
+} from '../state/useAppStore';
+
+export function VirtualInspectionToolBar({
+  bayId,
+  allowedTools = ['VIRTUAL_CALIPER', 'DIGITAL_MULTIMETER', 'TORQUE_WRENCH'],
+}: {
+  bayId: CertificationBayId;
+  allowedTools?: Array<Exclude<InspectionToolId, 'NONE'>>;
+}) {
+  const activeTool = useAppStore((s) => s.activeInspectionTool);
+  const setActiveTool = useAppStore((s) => s.setActiveInspectionTool);
+  const reading = useAppStore((s) => s.inspectionReadings[bayId]);
+  const recordProbe = useAppStore((s) => s.recordInspectionProbe);
+
+  const effectiveTool: Exclude<InspectionToolId, 'NONE'> =
+    activeTool !== 'NONE' && allowedTools.includes(activeTool)
+      ? activeTool
+      : allowedTools[0] ?? 'VIRTUAL_CALIPER';
+
+  const handleProbe = (toolId: Exclude<InspectionToolId, 'NONE'>) => {
+    setActiveTool(toolId);
+    const sample = sampleInspectionProbe(bayId, toolId, useAppStore.getState());
+    recordProbe(bayId, sample);
+  };
+
+  return (
+    <div className="rounded-lg border border-cyan-500/30 bg-slate-950/80 p-2 space-y-1.5">
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1 font-mono text-[10px] font-bold uppercase text-cyan-300">
+          <Gauge className="h-3 w-3" />
+          3D Inspection Tool Probe
+        </span>
+        {reading ? (
+          <span
+            className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+              reading.inSpec
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'bg-amber-500/20 text-amber-300'
+            }`}
+          >
+            {reading.measuredValue} {reading.unit} · {reading.inSpec ? 'IN SPEC' : 'OUT OF SPEC'}
+          </span>
+        ) : (
+          <span className="font-mono text-[9px] text-amber-300">Probe required before QA</span>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-1">
+        {INSPECTION_TOOL_SPECS.filter((t) => allowedTools.includes(t.id)).map((tool) => {
+          const isSelected = activeTool === tool.id;
+          return (
+            <button
+              key={tool.id}
+              type="button"
+              onClick={() => handleProbe(tool.id)}
+              className={`flex-1 rounded border px-2 py-1 text-[10px] font-semibold transition ${
+                isSelected
+                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-100'
+                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-500/50'
+              }`}
+            >
+              Probe w/ {tool.shortLabel}
+            </button>
+          );
+        })}
+      </div>
+
+      {reading && (
+        <div className="flex items-center justify-between font-mono text-[9px] text-slate-400">
+          <span>Spec: {reading.specLabel}</span>
+          <button
+            type="button"
+            onClick={() => handleProbe(effectiveTool)}
+            className="text-cyan-300 underline hover:text-cyan-200"
+          >
+            Re-probe
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TimedEStopDrillBar({
+  bayId,
+  faultKind,
+}: {
+  bayId: CertificationBayId;
+  faultKind?: TimedDrillFaultKind;
+}) {
+  const drill = useAppStore((s) => s.timedFaultDrills);
+  const startDrill = useAppStore((s) => s.startTimedFaultDrill);
+  const resolveByEStop = useAppStore((s) => s.resolveTimedDrillByEStop);
+  const resetDrill = useAppStore((s) => s.resetTimedDrill);
+
+  const targetFault = faultKind ?? getRecommendedDrillFaultForBay(bayId);
+  const countdown = formatDrillCountdown(drill);
+  const outcome = evaluateTimedDrillOutcome(drill);
+  const isThisBay = drill.bayId === bayId || drill.bayId === null;
+
+  return (
+    <div className="rounded-lg border border-red-500/40 bg-slate-950/85 p-2.5 space-y-2">
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-red-300">
+          <Timer className="h-3.5 w-3.5 text-red-400" />
+          4-Second E-Stop Response Drill
+        </span>
+        <span
+          className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+            outcome.passed
+              ? 'bg-emerald-500/20 text-emerald-300'
+              : outcome.timedOut
+                ? 'bg-red-600 text-white'
+                : countdown.active
+                  ? 'bg-amber-500/25 text-amber-200 animate-pulse'
+                  : 'bg-slate-800 text-slate-400'
+          }`}
+        >
+          {countdown.active
+            ? `${countdown.remainingSecText} LEFT`
+            : isThisBay
+              ? outcome.outcome
+              : 'IDLE'}
+        </span>
+      </div>
+
+      {countdown.active && (
+        <div className="space-y-1">
+          <div className="flex justify-between font-mono text-[10px] text-amber-200">
+            <span>{countdown.faultLabel}</span>
+            <span>{countdown.remainingSecText}</span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className={`h-full transition-all ${
+                countdown.urgent ? 'bg-red-500' : 'bg-amber-400'
+              }`}
+              style={{ width: `${countdown.progressPct}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-1.5">
+        {!countdown.active ? (
+          <button
+            type="button"
+            onClick={() => startDrill(bayId, targetFault, 4000)}
+            className="col-span-2 flex items-center justify-center gap-1 rounded border border-amber-500/60 bg-amber-500/15 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
+          >
+            <AlertOctagon className="h-3.5 w-3.5" />
+            {outcome.outcome === 'IDLE'
+              ? `Start 4s Timed ${targetFault === 'H2_LEAK' ? 'H₂ Leak' : targetFault === 'PEDESTRIAN_LIDAR' ? 'LiDAR Intrusion' : 'Fault'} Drill`
+              : 'Re-Run 4s E-Stop Drill'}
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={resolveByEStop}
+              className="col-span-2 flex items-center justify-center gap-1 rounded bg-red-600 py-1.5 text-xs font-bold text-white shadow-lg animate-pulse hover:bg-red-500"
+            >
+              <AlertOctagon className="h-4 w-4" />
+              HIT E-STOP NOW ({countdown.remainingSecText})
+            </button>
+          </>
+        )}
+      </div>
+
+      {outcome.outcome !== 'IDLE' && isThisBay && (
+        <div className="flex items-center justify-between text-[10px] text-slate-300">
+          <span className="flex items-center gap-1">
+            {outcome.passed && <CheckCircle2 className="h-3 w-3 text-emerald-400" />}
+            {outcome.summary}
+          </span>
+          {!countdown.active && (
+            <button
+              type="button"
+              onClick={resetDrill}
+              className="ml-2 shrink-0 text-[9px] text-slate-400 underline hover:text-white"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function ZoningCertPanel() {
   const z = useAppStore((s) => s.zoningCert);
@@ -118,6 +323,7 @@ export function ZoningCertPanel() {
 
 export function WeldingCertPanel() {
   const w = useAppStore((s) => s.weldingCert);
+  const weldProbe = useAppStore((s) => s.inspectionReadings['WELDING']);
   const toggleFlag = useAppStore((s) => s.toggleWeldingFlag);
   const setParams = useAppStore((s) => s.setWeldingParams);
   const startWeld = useAppStore((s) => s.startOrResumeWeld);
@@ -267,18 +473,19 @@ export function WeldingCertPanel() {
       </div>
 
       {/* Fillet Weld Gauge QA */}
-      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
-        <div className="mb-1.5 flex justify-between font-semibold text-slate-200">
+      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 space-y-2">
+        <div className="flex justify-between font-semibold text-slate-200">
           <span>Fillet Weld Gauge QA</span>
           <span className="font-mono text-[10px] text-orange-300">Spec: 6.0 ±0.5 mm</span>
         </div>
-        <div className="mb-2 rounded bg-slate-950 py-1.5 text-center font-mono text-lg font-bold text-orange-300">
-          {w.weldCompleted ? `${w.filletGaugeMm.toFixed(1)} mm` : '— . — mm'}
+        <VirtualInspectionToolBar bayId="WELDING" allowedTools={['VIRTUAL_CALIPER']} />
+        <div className="rounded bg-slate-950 py-1.5 text-center font-mono text-lg font-bold text-orange-300">
+          {w.weldCompleted && weldProbe ? `${w.filletGaugeMm.toFixed(1)} mm` : '— . — mm'}
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
-            disabled={!w.weldCompleted}
+            disabled={!w.weldCompleted || !weldProbe}
             onClick={() => submitQa('PASS')}
             className="rounded border border-emerald-500/50 bg-emerald-500/10 py-1.5 font-bold text-emerald-300 disabled:opacity-40"
           >
@@ -286,7 +493,7 @@ export function WeldingCertPanel() {
           </button>
           <button
             type="button"
-            disabled={!w.weldCompleted}
+            disabled={!w.weldCompleted || !weldProbe}
             onClick={() => submitQa('FAIL')}
             className="rounded border border-amber-500/50 bg-amber-500/10 py-1.5 font-bold text-amber-300 disabled:opacity-40"
           >
@@ -300,6 +507,7 @@ export function WeldingCertPanel() {
 
 export function LaserCertPanel() {
   const l = useAppStore((s) => s.laserCert);
+  const laserProbe = useAppStore((s) => s.inspectionReadings['LASER']);
   const toggleFlag = useAppStore((s) => s.toggleLaserFlag);
   const selectMat = useAppStore((s) => s.selectLaserMaterial);
   const toggleEStop = useAppStore((s) => s.toggleLaserEStop);
@@ -441,18 +649,19 @@ export function LaserCertPanel() {
       </div>
 
       {/* Kerf QA */}
-      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
-        <div className="mb-1.5 flex justify-between font-semibold text-slate-200">
+      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 space-y-2">
+        <div className="flex justify-between font-semibold text-slate-200">
           <span>Optical Kerf Width QA</span>
           <span className="font-mono text-[10px] text-cyan-300">Spec: 0.18 ±0.05 mm</span>
         </div>
-        <div className="mb-2 rounded bg-slate-950 py-1.5 text-center font-mono text-lg font-bold text-cyan-300">
-          {l.cutCompleted ? `${l.kerfMeasuredMm.toFixed(2)} mm` : '— . — mm'}
+        <VirtualInspectionToolBar bayId="LASER" allowedTools={['VIRTUAL_CALIPER']} />
+        <div className="rounded bg-slate-950 py-1.5 text-center font-mono text-lg font-bold text-cyan-300">
+          {l.cutCompleted && laserProbe ? `${l.kerfMeasuredMm.toFixed(2)} mm` : '— . — mm'}
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
-            disabled={!l.cutCompleted}
+            disabled={!l.cutCompleted || !laserProbe}
             onClick={() => submitQa('PASS')}
             className="rounded border border-emerald-500/50 bg-emerald-500/10 py-1.5 font-bold text-emerald-300 disabled:opacity-40"
           >
@@ -460,7 +669,7 @@ export function LaserCertPanel() {
           </button>
           <button
             type="button"
-            disabled={!l.cutCompleted}
+            disabled={!l.cutCompleted || !laserProbe}
             onClick={() => submitQa('FAIL')}
             className="rounded border border-amber-500/50 bg-amber-500/10 py-1.5 font-bold text-amber-300 disabled:opacity-40"
           >
@@ -474,6 +683,7 @@ export function LaserCertPanel() {
 
 export function MachiningCertPanel() {
   const m = useAppStore((s) => s.machiningCert);
+  const machProbe = useAppStore((s) => s.inspectionReadings['MACHINING']);
   const toggleFlag = useAppStore((s) => s.toggleMachiningFlag);
   const setRpm = useAppStore((s) => s.setMachiningRpm);
   const startMach = useAppStore((s) => s.startOrResumeMachining);
@@ -598,18 +808,19 @@ export function MachiningCertPanel() {
       </div>
 
       {/* Digital Micrometer QA */}
-      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
-        <div className="mb-1.5 flex justify-between font-semibold text-slate-200">
+      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 space-y-2">
+        <div className="flex justify-between font-semibold text-slate-200">
           <span>Digital Micrometer Bore QA</span>
           <span className="font-mono text-[10px] text-purple-300">Spec: 20.00 ±0.05 mm</span>
         </div>
-        <div className="mb-2 rounded bg-slate-950 py-1.5 text-center font-mono text-lg font-bold text-purple-300">
-          {m.cutCompleted ? `${m.micrometerMm.toFixed(2)} mm` : '— . — mm'}
+        <VirtualInspectionToolBar bayId="MACHINING" allowedTools={['VIRTUAL_CALIPER']} />
+        <div className="rounded bg-slate-950 py-1.5 text-center font-mono text-lg font-bold text-purple-300">
+          {m.cutCompleted && machProbe ? `${m.micrometerMm.toFixed(2)} mm` : '— . — mm'}
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
-            disabled={!m.cutCompleted}
+            disabled={!m.cutCompleted || !machProbe}
             onClick={() => submitQa('PASS')}
             className="rounded border border-emerald-500/50 bg-emerald-500/10 py-1.5 font-bold text-emerald-300 disabled:opacity-40"
           >
@@ -617,7 +828,7 @@ export function MachiningCertPanel() {
           </button>
           <button
             type="button"
-            disabled={!m.cutCompleted}
+            disabled={!m.cutCompleted || !machProbe}
             onClick={() => submitQa('FAIL')}
             className="rounded border border-amber-500/50 bg-amber-500/10 py-1.5 font-bold text-amber-300 disabled:opacity-40"
           >

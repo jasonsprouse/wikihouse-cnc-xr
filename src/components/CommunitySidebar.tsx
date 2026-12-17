@@ -9,6 +9,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import { formatFromEur } from '../domain/bom/masterBom';
 import { getCommunityInstructorGuidance } from '../domain/instructor/npcGuide';
 import {
   SKYLARK_SERIES_SPECS,
@@ -27,6 +28,7 @@ export function CommunitySidebar() {
   const cutList = useAppStore((s) => s.cutList);
   const selectedBuildingId = useAppStore((s) => s.selectedBuildingId);
   const xrayStructuralMode = useAppStore((s) => s.xrayStructuralMode);
+  const bomCurrency = useAppStore((s) => s.bomCurrency);
   const showInstructorNpc = useAppStore((s) => s.showInstructorNpc);
   const toggleInstructorNpc = useAppStore((s) => s.toggleInstructorNpc);
 
@@ -136,18 +138,24 @@ export function CommunitySidebar() {
         <p className="mb-3 text-xs leading-relaxed text-slate-400">{community.description}</p>
 
         {/* Live Community Derivation KPI Strip */}
-        <div className="grid grid-cols-3 gap-2 rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 text-center font-mono">
+        <div className="grid grid-cols-4 gap-1.5 rounded-lg border border-slate-800 bg-slate-900/70 p-2 text-center font-mono">
           <div>
-            <div className="text-[10px] text-slate-400">BLOCKS</div>
+            <div className="text-[9px] text-slate-400">BLOCKS</div>
             <div className="text-sm font-bold text-slate-100">{cutList.totalBlockCount}</div>
           </div>
           <div>
-            <div className="text-[10px] text-slate-400">18mm SHEETS</div>
+            <div className="text-[9px] text-slate-400">SHEETS</div>
             <div className="text-sm font-bold text-amber-400">{cutList.totalSheets}</div>
           </div>
           <div>
-            <div className="text-[10px] text-slate-400">CNC HRS</div>
+            <div className="text-[9px] text-slate-400">CNC HRS</div>
             <div className="text-sm font-bold text-cyan-400">{cutList.bom.totalCncHours}h</div>
+          </div>
+          <div>
+            <div className="text-[9px] text-slate-400">SHEETS EST</div>
+            <div className="text-xs font-bold text-emerald-400">
+              {formatFromEur(cutList.bom.estimatedSheetCostEur, bomCurrency)}
+            </div>
           </div>
         </div>
 

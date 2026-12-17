@@ -12,6 +12,7 @@ import {
   generateLabeledCutSheetSvg,
   generateLaserGcode,
 } from '../domain/exporters/gcodeExporter';
+import { getPostProcessorSpec } from '../domain/exporters/postProcessors';
 import { generateLaserSheetDxf } from '../domain/makerspace/multiProcessDeriver';
 import { triggerBrowserDownload } from '../domain/exporters/csvJsonExporter';
 import { useAppStore } from '../state/useAppStore';
@@ -23,6 +24,8 @@ export function LaserCutListPanel() {
   const setActiveIdx = useAppStore((s) => s.setActiveLaserSheetIndex);
   const openBayInXrLab = useAppStore((s) => s.openBayInXrLab);
   const markShopPacketExported = useAppStore((s) => s.markShopPacketExported);
+  const postProcessorId = useAppStore((s) => s.postProcessorId);
+  const postSpec = getPostProcessorSpec(postProcessorId);
 
   const sheet = laser.sheets[activeIdx];
 
@@ -34,8 +37,12 @@ export function LaserCutListPanel() {
 
   const handleDownloadLaserGcode = () => {
     if (!sheet) return;
-    const gcode = generateLaserGcode(sheet);
-    triggerBrowserDownload(`${sheet.sheetCode}-laser.nc`, gcode, 'text/plain');
+    const gcode = generateLaserGcode(sheet, postProcessorId);
+    triggerBrowserDownload(
+      `${sheet.sheetCode}-laser${postSpec.fileExtension}`,
+      gcode,
+      'text/plain'
+    );
     markShopPacketExported();
   };
 
@@ -93,7 +100,7 @@ export function LaserCutListPanel() {
               className="flex items-center gap-1.5 rounded-md border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
             >
               <FileCode2 className="h-3.5 w-3.5" />
-              G-Code (.nc)
+              {postSpec.shortLabel} ({postSpec.fileExtension})
             </button>
             <button
               type="button"

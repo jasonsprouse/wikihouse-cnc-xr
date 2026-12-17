@@ -10,6 +10,9 @@ import { useAppStore } from '../../state/useAppStore';
 import { CanvasLabelSprite, OverheadTelemetryBoard } from '../CanvasSign';
 import { InstructorNpc } from '../InstructorNpc';
 import { ModularRobotMesh } from '../robotics/ModularRobotMesh';
+import { RecessedControlConsole } from './RecessedControlConsole';
+import { StepHighlightHalo } from './StepHighlightHalo';
+import { WorkshopEnvironment } from './WorkshopEnvironment';
 
 export function RobotTestCellRig() {
   const test = useAppStore((s) => s.robotTestingCert);
@@ -22,6 +25,12 @@ export function RobotTestCellRig() {
   const toggleRobotTestEStop = useAppStore((s) => s.toggleRobotTestEStop);
   const clearRobotTestFault = useAppStore((s) => s.clearRobotTestFault);
   const tickRobotTestSim = useAppStore((s) => s.tickRobotTestSim);
+  const resolveTimedDrillByEStop = useAppStore((s) => s.resolveTimedDrillByEStop);
+
+  const handlePhysicalEStopClick = () => {
+    resolveTimedDrillByEStop();
+    toggleRobotTestEStop();
+  };
 
   const robotGroupRef = useRef<THREE.Group>(null);
   const wheelSpinRef = useRef(0);
@@ -94,11 +103,11 @@ export function RobotTestCellRig() {
 
   return (
     <group>
-      {/* Instrumented Concrete Test Cell Arena Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[16, 16]} />
-        <meshStandardMaterial color="#0b1120" roughness={0.92} />
-      </mesh>
+      {/* Upgraded Workshop Environment (Brushed Concrete + Hazard Tape + Overhead Lights) */}
+      <WorkshopEnvironment floorSize={[16, 16]} zoneSize={[5.6, 4.8]} />
+
+      {/* Current Linear Step Pulsing 3D Halo & Pointer */}
+      <StepHighlightHalo bayId="ROBOT_TESTING" />
 
       {/* Painted 5.2 m x 4.4 m ISO 3691-4 Safety Arena Pad */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow>
@@ -155,47 +164,63 @@ export function RobotTestCellRig() {
         </mesh>
       ))}
 
-      {/* Operator Wireless E-Stop & Dead-Man Safety Pendant Pedestal (Outside Gate) */}
-      <group position={[-2.35, 0, 1.85]}>
-        <mesh position={[0, 0.55, 0]} castShadow>
-          <cylinderGeometry args={[0.08, 0.12, 1.1, 16]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.6} roughness={0.35} />
-        </mesh>
-        <mesh
-          position={[0, 1.15, 0]}
-          castShadow
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleRobotTestEStop();
-          }}
-        >
-          <boxGeometry args={[0.32, 0.14, 0.24]} />
-          <meshStandardMaterial color="#facc15" roughness={0.4} />
-        </mesh>
-        {/* Red Mushroom E-Stop Button */}
-        <mesh
-          position={[0, 1.25, 0]}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleRobotTestEStop();
-          }}
-        >
-          <cylinderGeometry args={[0.07, 0.055, 0.07, 18]} />
-          <meshStandardMaterial
-            color="#dc2626"
-            emissive="#ef4444"
-            emissiveIntensity={test.eStopLatched ? 0.95 : 0.3}
-          />
-        </mesh>
-        <CanvasLabelSprite
-          text={test.eStopLatched ? 'E-STOP LATCHED' : 'WIRELESS E-STOP'}
-          position={[0, 1.56, 0]}
-          scale={[1.15, 0.24, 1]}
-          bg={test.eStopLatched ? '#450a0a' : '#020617'}
-          border="#ef4444"
-          color="#fecaca"
-          onClick={toggleRobotTestEStop}
+      {/* Operator Wireless E-Stop & Dead-Man Safety Pendant Recessed Console (Outside Gate) */}
+      <group position={[-2.35, 0, 1.85]} rotation={[0, 0.38, 0]}>
+        <RecessedControlConsole
+          title="WIRELESS E-STOP PENDANT"
+          position={[0, 0, 0]}
+          pedestalHeight={0.96}
+          width={0.68}
+          height={0.34}
+          columns={2}
+          buttons={[
+            {
+              id: 'wireless-estop-btn',
+              label: 'E-STOP / STO',
+              shortLabel: test.eStopLatched ? 'LATCHED' : 'E-STOP',
+              statusColor: test.eStopLatched ? '#ef4444' : '#dc2626',
+              active: test.eStopLatched,
+              fault: activeAlert || test.eStopLatched,
+              secondaryDetail: test.eStopLatched
+                ? 'Category-3 STO latched — press to reset'
+                : 'Wireless STO mushroom & 4s drill stop',
+              onPress: handlePhysicalEStopClick,
+            },
+            {
+              id: 'deadman-pendant-btn',
+              label: 'DEAD-MAN',
+              shortLabel: test.deadManSwitchEngaged ? 'DEADMAN OK' : 'HOLD DETENT',
+              statusColor: test.deadManSwitchEngaged ? '#10b981' : '#f59e0b',
+              active: test.deadManSwitchEngaged,
+              secondaryDetail: test.deadManSwitchEngaged
+                ? '3-position enabling switch center detent active'
+                : 'Engage 3-position dead-man pendant switch',
+              onPress: () => toggleRobotTestFlag('deadManSwitchEngaged'),
+            },
+          ]}
         />
+
+        {/* Physical Red Mushroom E-Stop Collar & Switch */}
+        <group position={[0.42, 1.0, 0.04]}>
+          <mesh position={[0, -0.02, 0]} castShadow>
+            <boxGeometry args={[0.16, 0.04, 0.16]} />
+            <meshStandardMaterial color="#facc15" roughness={0.4} />
+          </mesh>
+          <mesh
+            position={[0, test.eStopLatched ? 0.01 : 0.035, 0]}
+            onClick={(e) => {
+              e.stopPropagation();
+              handlePhysicalEStopClick();
+            }}
+          >
+            <cylinderGeometry args={[0.07, 0.055, 0.07, 18]} />
+            <meshStandardMaterial
+              color="#dc2626"
+              emissive="#ef4444"
+              emissiveIntensity={test.eStopLatched || activeAlert ? 0.95 : 0.35}
+            />
+          </mesh>
+        </group>
       </group>
 
       {/* Animated Driving Modular Robot + Live 360° ISO 3691-4 LiDAR Safety Cones */}

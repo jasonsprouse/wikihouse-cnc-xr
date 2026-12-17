@@ -3,10 +3,66 @@ import { createXRStore } from '@react-three/xr';
 /**
  * External @react-three/xr v6 store instantiated outside React components
  * to avoid per-frame React reconciliation overhead across Quest, Vision Pro, and PCVR.
+ * `emulate: false` ensures @iwer/devui / synthetic-environment chunks stay unloaded at startup.
  */
 export const xrStore = createXRStore({
   emulate: false,
 });
+
+let emulatorEnabled = false;
+let emulatorInitPromise: Promise<boolean> | null = null;
+
+export function isWebXrEmulatorEnabled(): boolean {
+  return emulatorEnabled;
+}
+
+/**
+ * Opt-in async initializer for the WebXR Meta Quest 3 emulator (`@iwer/devui`).
+ * Dynamically loads the emulator only when explicitly requested by the user.
+ */
+export async function enableWebXrEmulator(): Promise<boolean> {
+  if (emulatorEnabled) return true;
+  if (emulatorInitPromise) return emulatorInitPromise;
+  if (typeof window === 'undefined') return false;
+
+  emulatorInitPromise = (async () => {
+    try {
+      const { createXRStore: createEmulatedXRStore } = await import('@react-three/xr');
+      const emulatedStore = createEmulatedXRStore({
+        emulate: {
+          type: 'metaQuest3',
+          inject: true,
+          syntheticEnvironment: false,
+        },
+      });
+
+      const deadline = Date.now() + 3000;
+      while (!emulatedStore.getState().emulator && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+
+      const device = emulatedStore.getState().emulator;
+      if (device) {
+        xrStore.setState({ emulator: device });
+        emulatorEnabled = true;
+        return true;
+      }
+
+      const hasNativeXr = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false);
+      if (hasNativeXr) {
+        emulatorEnabled = true;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      emulatorInitPromise = null;
+    }
+  })();
+
+  return emulatorInitPromise;
+}
 
 export type XrStationAnchor = 'OPERATOR' | 'VACUUM' | 'SPOILBOARD' | 'OVERVIEW';
 

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { formatFromUsd } from '../../domain/bom/masterBom';
 import {
   getRebarH2ArmInstructorGuidance,
 } from '../../domain/instructor/npcGuide';
@@ -8,9 +9,12 @@ import {
 } from '../../domain/robotics/rebarH2Engine';
 import type { ModularRobotConfig } from '../../domain/robotics/types';
 import { useAppStore } from '../../state/useAppStore';
-import { CanvasLabelSprite, OverheadTelemetryBoard } from '../CanvasSign';
+import { OverheadTelemetryBoard } from '../CanvasSign';
 import { InstructorNpc } from '../InstructorNpc';
 import { ModularRobotMesh } from '../robotics/ModularRobotMesh';
+import { RecessedControlConsole } from './RecessedControlConsole';
+import { StepHighlightHalo } from './StepHighlightHalo';
+import { WorkshopEnvironment } from './WorkshopEnvironment';
 
 const REBAR_H2_DISPLAY_CONFIG: ModularRobotConfig = {
   id: 'bay8-rebar-h2-dog',
@@ -28,6 +32,7 @@ export function RebarH2ArmBayRig() {
   const r = useAppStore((s) => s.rebarH2ArmCert);
   const auditLog = useAppStore((s) => s.auditLog);
   const showInstructorNpc = useAppStore((s) => s.showInstructorNpc);
+  const bomCurrency = useAppStore((s) => s.bomCurrency);
 
   const setRebarH2PowertrainMode = useAppStore((s) => s.setRebarH2PowertrainMode);
   const selectRebarGrade = useAppStore((s) => s.selectRebarGrade);
@@ -35,6 +40,13 @@ export function RebarH2ArmBayRig() {
   const toggleRebarH2Flag = useAppStore((s) => s.toggleRebarH2Flag);
   const injectRebarH2Fault = useAppStore((s) => s.injectRebarH2Fault);
   const clearRebarH2Fault = useAppStore((s) => s.clearRebarH2Fault);
+  const resolveTimedDrillByEStop = useAppStore((s) => s.resolveTimedDrillByEStop);
+
+  const handlePhysicalEStopClick = () => {
+    resolveTimedDrillByEStop();
+    if (r.eStopFaultInjected) clearRebarH2Fault('ESTOP');
+    else injectRebarH2Fault('ESTOP');
+  };
 
   const safety = evaluateRebarH2SafetyLoop(r);
   const bom = getRebarH2BomSummary(r.powertrainMode);
@@ -68,20 +80,11 @@ export function RebarH2ArmBayRig() {
 
   return (
     <group>
-      {/* Concrete Fabrication Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[16, 16]} />
-        <meshStandardMaterial color="#0b1120" roughness={0.92} />
-      </mesh>
-      {/* Safety Perimeter Border */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
-        <ringGeometry args={[2.55, 2.63, 4]} />
-        <meshBasicMaterial
-          color={safety.rebarWeldable && safety.bayVentilationSafe ? '#0ea5e9' : '#ef4444'}
-          transparent
-          opacity={0.45}
-        />
-      </mesh>
+      {/* Upgraded Workshop Environment (Brushed Concrete + Hazard Tape + Overhead Lights) */}
+      <WorkshopEnvironment floorSize={[16, 16]} zoneSize={[5.2, 4.0]} />
+
+      {/* Current Linear Step Pulsing 3D Halo & Pointer */}
+      <StepHighlightHalo bayId="REBAR_H2_ARM" />
 
       {/* Central Steel Welding & Assembly Jig Pedestal */}
       <group position={[0, 0, 0]}>
@@ -148,7 +151,7 @@ export function RebarH2ArmBayRig() {
         />
       </group>
 
-      {/* LEFT STATION: ASTM A615 (TRAP) vs ASTM A706 (WELDABLE) Rebar Stock Rack */}
+      {/* LEFT STATION: ASTM A615 (TRAP) vs ASTM A706 (WELDABLE) Rebar Stock Rack + Recessed Selector Console */}
       <group position={[-1.78, 0, -0.35]}>
         <mesh position={[0, 0.44, 0]} castShadow>
           <boxGeometry args={[0.56, 0.88, 1.35]} />
@@ -173,15 +176,6 @@ export function RebarH2ArmBayRig() {
               />
             </mesh>
           ))}
-          <CanvasLabelSprite
-            text={r.rebarGradeSelected === 'ASTM_A615_TRAP' ? 'A615 (BRITTLE!)' : 'ASTM A615'}
-            position={[0, 0.2, 0]}
-            scale={[0.85, 0.19, 1]}
-            bg={r.rebarGradeSelected === 'ASTM_A615_TRAP' ? '#450a0a' : '#0f172a'}
-            border={r.rebarGradeSelected === 'ASTM_A615_TRAP' ? '#ef4444' : '#475569'}
-            color={r.rebarGradeSelected === 'ASTM_A615_TRAP' ? '#fecaca' : '#94a3b8'}
-            onClick={() => selectRebarGrade('ASTM_A615_TRAP')}
-          />
         </group>
 
         {/* Bundle 2: Weldable #4 ASTM A706 Rebar */}
@@ -202,122 +196,139 @@ export function RebarH2ArmBayRig() {
               />
             </mesh>
           ))}
-          <CanvasLabelSprite
-            text={r.rebarGradeSelected === 'ASTM_A706_WELDABLE' ? '✓ #4 ASTM A706' : 'SELECT A706'}
-            position={[0, 0.2, 0]}
-            scale={[0.9, 0.19, 1]}
-            bg={r.rebarGradeSelected === 'ASTM_A706_WELDABLE' ? '#022c22' : '#0f172a'}
-            border={r.rebarGradeSelected === 'ASTM_A706_WELDABLE' ? '#10b981' : '#38bdf8'}
-            color={r.rebarGradeSelected === 'ASTM_A706_WELDABLE' ? '#a7f3d0' : '#bae6fd'}
-            onClick={() => selectRebarGrade('ASTM_A706_WELDABLE')}
-          />
+        </group>
+
+        <RecessedControlConsole
+          title="REBAR METALLURGY"
+          position={[0.28, 0.9, 0]}
+          rotation={[0, Math.PI / 2, 0]}
+          pedestalHeight={0}
+          width={0.74}
+          height={0.34}
+          columns={2}
+          buttons={[
+            {
+              id: 'rebar-a615',
+              label: 'ASTM A615',
+              shortLabel: 'A615 TRAP',
+              statusColor: r.rebarGradeSelected === 'ASTM_A615_TRAP' ? '#ef4444' : '#64748b',
+              active: r.rebarGradeSelected === 'ASTM_A615_TRAP',
+              fault: r.rebarGradeSelected === 'ASTM_A615_TRAP',
+              secondaryDetail: 'Brittle HAZ weld cracking risk',
+              onPress: () => selectRebarGrade('ASTM_A615_TRAP'),
+            },
+            {
+              id: 'rebar-a706',
+              label: 'ASTM A706',
+              shortLabel: '#4 A706 OK',
+              statusColor: r.rebarGradeSelected === 'ASTM_A706_WELDABLE' ? '#10b981' : '#38bdf8',
+              active: r.rebarGradeSelected === 'ASTM_A706_WELDABLE',
+              secondaryDetail: 'AWS D1.4 weldable low-alloy rebar',
+              onPress: () => selectRebarGrade('ASTM_A706_WELDABLE'),
+            },
+          ]}
+        />
+      </group>
+
+      {/* FRONT-LEFT STATION: Recessed STM32/ESP32 Hardware Safety Loop Console + Physical E-Stop Mushroom */}
+      <group position={[-1.52, 0, 0.92]} rotation={[0, 0.42, 0]}>
+        <RecessedControlConsole
+          title="STM32/ESP32 SAFETY LOOP"
+          position={[0, 0, 0]}
+          pedestalHeight={0.92}
+          width={0.82}
+          height={0.38}
+          columns={3}
+          buttons={[
+            {
+              id: 'h2-leak-drill',
+              label: 'H2 LEAK',
+              shortLabel: r.h2LeakFaultInjected ? 'CLR H2' : r.h2LeakCutoffVerified ? 'H2 OK' : 'H2 LEAK',
+              statusColor: r.h2LeakFaultInjected
+                ? '#ef4444'
+                : r.h2LeakCutoffVerified
+                  ? '#10b981'
+                  : '#f59e0b',
+              active: r.h2LeakCutoffVerified,
+              fault: r.h2LeakFaultInjected,
+              secondaryDetail: r.h2LeakFaultInjected
+                ? 'NC solenoid closed — press to clear'
+                : 'Inject >1.0% LEL dorsal H2 leak',
+              onPress: () => {
+                if (r.h2LeakFaultInjected) clearRebarH2Fault('H2_LEAK');
+                else injectRebarH2Fault('H2_LEAK');
+              },
+            },
+            {
+              id: 'overtemp-drill',
+              label: 'PEM TEMP',
+              shortLabel: r.stackOverTempFaultInjected
+                ? 'CLR >72C'
+                : r.stackOverTempCutoffVerified
+                  ? 'TEMP OK'
+                  : 'TEMP >72C',
+              statusColor: r.stackOverTempFaultInjected
+                ? '#ef4444'
+                : r.stackOverTempCutoffVerified
+                  ? '#10b981'
+                  : '#f97316',
+              active: r.stackOverTempCutoffVerified,
+              fault: r.stackOverTempFaultInjected,
+              secondaryDetail: r.stackOverTempFaultInjected
+                ? 'Stack >72C cutoff active — press to clear'
+                : 'Inject >72C PEM stack thermal cutoff',
+              onPress: () => {
+                if (r.stackOverTempFaultInjected) clearRebarH2Fault('STACK_OVERTEMP');
+                else injectRebarH2Fault('STACK_OVERTEMP');
+              },
+            },
+            {
+              id: 'dual-ch-estop',
+              label: 'E-STOP',
+              shortLabel: r.eStopFaultInjected
+                ? 'RST ESTOP'
+                : r.dualChannelEStopTested
+                  ? 'ESTOP OK'
+                  : 'E-STOP',
+              statusColor: r.eStopFaultInjected
+                ? '#ef4444'
+                : r.dualChannelEStopTested
+                  ? '#10b981'
+                  : '#dc2626',
+              active: r.dualChannelEStopTested,
+              fault: r.eStopFaultInjected,
+              secondaryDetail: r.eStopFaultInjected
+                ? '48V 100A contactor OPEN — reset E-Stop'
+                : 'Dual-channel hardware E-Stop & timed drill',
+              onPress: handlePhysicalEStopClick,
+            },
+          ]}
+        />
+
+        {/* Physical Red Mushroom E-Stop Collar & Button on Right Edge of Console Pedestal */}
+        <group position={[0.48, 0.94, 0.04]}>
+          <mesh position={[0, -0.02, 0]} castShadow>
+            <boxGeometry args={[0.14, 0.04, 0.14]} />
+            <meshStandardMaterial color="#eab308" roughness={0.4} />
+          </mesh>
+          <mesh
+            position={[0, r.eStopFaultInjected ? 0.01 : 0.03, 0]}
+            onClick={(e) => {
+              e.stopPropagation();
+              handlePhysicalEStopClick();
+            }}
+          >
+            <cylinderGeometry args={[0.048, 0.042, 0.055, 18]} />
+            <meshStandardMaterial
+              color={r.eStopFaultInjected ? '#ef4444' : r.dualChannelEStopTested ? '#10b981' : '#dc2626'}
+              emissive={r.eStopFaultInjected ? '#ef4444' : r.dualChannelEStopTested ? '#10b981' : '#ef4444'}
+              emissiveIntensity={r.eStopFaultInjected ? 1.1 : r.dualChannelEStopTested ? 0.45 : 0.75}
+            />
+          </mesh>
         </group>
       </group>
 
-      {/* FRONT-LEFT STATION: STM32/ESP32 Independent Hardware Safety Loop Console */}
-      <group position={[-1.52, 0, 0.92]} rotation={[0, 0.42, 0]}>
-        <mesh position={[0, 0.48, 0]} castShadow>
-          <boxGeometry args={[0.68, 0.96, 0.34]} />
-          <meshStandardMaterial color="#0f172a" metalness={0.55} roughness={0.4} />
-        </mesh>
-
-        {/* Button 1: H2 Leak Fault Drill */}
-        <mesh
-          position={[-0.2, 1.0, 0.04]}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (r.h2LeakFaultInjected) clearRebarH2Fault('H2_LEAK');
-            else injectRebarH2Fault('H2_LEAK');
-          }}
-        >
-          <cylinderGeometry args={[0.045, 0.045, 0.05, 16]} />
-          <meshStandardMaterial
-            color={r.h2LeakFaultInjected ? '#ef4444' : r.h2LeakCutoffVerified ? '#10b981' : '#f59e0b'}
-            emissive={r.h2LeakFaultInjected ? '#ef4444' : r.h2LeakCutoffVerified ? '#10b981' : '#f59e0b'}
-            emissiveIntensity={0.65}
-          />
-        </mesh>
-        <CanvasLabelSprite
-          text={r.h2LeakFaultInjected ? 'CLEAR H2 LEAK' : r.h2LeakCutoffVerified ? 'H2 CUTOFF OK' : 'TEST H2 LEAK'}
-          position={[-0.22, 1.24, 0.04]}
-          scale={[0.72, 0.16, 1]}
-          bg="#020617"
-          border={r.h2LeakFaultInjected ? '#ef4444' : r.h2LeakCutoffVerified ? '#10b981' : '#f59e0b'}
-          color="#f8fafc"
-          onClick={() => {
-            if (r.h2LeakFaultInjected) clearRebarH2Fault('H2_LEAK');
-            else injectRebarH2Fault('H2_LEAK');
-          }}
-        />
-
-        {/* Button 2: Stack Over-Temp Drill */}
-        <mesh
-          position={[0, 1.0, 0.04]}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (r.stackOverTempFaultInjected) clearRebarH2Fault('STACK_OVERTEMP');
-            else injectRebarH2Fault('STACK_OVERTEMP');
-          }}
-        >
-          <cylinderGeometry args={[0.045, 0.045, 0.05, 16]} />
-          <meshStandardMaterial
-            color={r.stackOverTempFaultInjected ? '#ef4444' : r.stackOverTempCutoffVerified ? '#10b981' : '#f97316'}
-            emissive={r.stackOverTempFaultInjected ? '#ef4444' : r.stackOverTempCutoffVerified ? '#10b981' : '#f97316'}
-            emissiveIntensity={0.65}
-          />
-        </mesh>
-        <CanvasLabelSprite
-          text={r.stackOverTempFaultInjected ? 'CLEAR OVERTEMP' : r.stackOverTempCutoffVerified ? 'TEMP CUTOFF OK' : 'TEST >72°C'}
-          position={[0, 1.44, 0.04]}
-          scale={[0.74, 0.16, 1]}
-          bg="#020617"
-          border={r.stackOverTempFaultInjected ? '#ef4444' : r.stackOverTempCutoffVerified ? '#10b981' : '#f97316'}
-          color="#f8fafc"
-          onClick={() => {
-            if (r.stackOverTempFaultInjected) clearRebarH2Fault('STACK_OVERTEMP');
-            else injectRebarH2Fault('STACK_OVERTEMP');
-          }}
-        />
-
-        {/* Button 3: Dual-Channel Hardware E-Stop */}
-        <mesh
-          position={[0.2, r.eStopFaultInjected ? 0.985 : 1.0, 0.04]}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (r.eStopFaultInjected) clearRebarH2Fault('ESTOP');
-            else injectRebarH2Fault('ESTOP');
-          }}
-        >
-          <cylinderGeometry args={[0.048, 0.042, 0.055, 18]} />
-          <meshStandardMaterial
-            color={r.eStopFaultInjected ? '#ef4444' : r.dualChannelEStopTested ? '#10b981' : '#dc2626'}
-            emissive={r.eStopFaultInjected ? '#ef4444' : r.dualChannelEStopTested ? '#10b981' : '#ef4444'}
-            emissiveIntensity={r.eStopFaultInjected ? 1.1 : r.dualChannelEStopTested ? 0.45 : 0.75}
-          />
-        </mesh>
-        <CanvasLabelSprite
-          text={
-            r.eStopFaultInjected
-              ? 'RESET E-STOP'
-              : r.dualChannelEStopTested
-                ? 'E-STOP VERIFIED'
-                : 'DUAL-CH E-STOP'
-          }
-          position={[0.22, 1.24, 0.04]}
-          scale={[0.74, 0.16, 1]}
-          bg={r.eStopFaultInjected ? '#450a0a' : '#020617'}
-          border={
-            r.eStopFaultInjected ? '#ef4444' : r.dualChannelEStopTested ? '#10b981' : '#ef4444'
-          }
-          color={r.eStopFaultInjected ? '#fecaca' : r.dualChannelEStopTested ? '#a7f3d0' : '#fecaca'}
-          onClick={() => {
-            if (r.eStopFaultInjected) clearRebarH2Fault('ESTOP');
-            else injectRebarH2Fault('ESTOP');
-          }}
-        />
-      </group>
-
-      {/* RIGHT STATION: Open-Top PEM Ventilation & Powertrain Mode Bench */}
+      {/* RIGHT STATION: Open-Top PEM Ventilation & Powertrain Mode Bench + Recessed Console */}
       <group position={[1.72, 0, 0.55]} rotation={[0, -0.35, 0]}>
         <mesh position={[0, 0.44, 0]} castShadow>
           <boxGeometry args={[0.62, 0.88, 0.72]} />
@@ -326,7 +337,7 @@ export function RebarH2ArmBayRig() {
 
         {/* Solid Roof Cover Mockup (Red Trap vs Open-Top Safe) */}
         <mesh
-          position={[0, 0.94, -0.14]}
+          position={[0, 0.92, -0.18]}
           onClick={(e) => {
             e.stopPropagation();
             selectFuelCellBayVentilation(
@@ -336,66 +347,60 @@ export function RebarH2ArmBayRig() {
             );
           }}
         >
-          <boxGeometry args={[0.42, 0.08, 0.28]} />
+          <boxGeometry args={[0.42, 0.06, 0.24]} />
           <meshStandardMaterial
             color={r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED' ? '#10b981' : '#ef4444'}
             emissive={r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED' ? '#059669' : '#dc2626'}
             emissiveIntensity={0.45}
           />
         </mesh>
-        <CanvasLabelSprite
-          text={
-            r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED'
-              ? '✓ OPEN-TOP H2 VENT'
-              : 'SOLID ROOF (TRAP!)'
-          }
-          position={[0, 1.18, -0.14]}
-          scale={[0.98, 0.2, 1]}
-          bg={r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED' ? '#022c22' : '#450a0a'}
-          border={r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED' ? '#10b981' : '#ef4444'}
-          color="#f8fafc"
-          onClick={() =>
-            selectFuelCellBayVentilation(
-              r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED'
-                ? 'SOLID_ROOF_TRAP'
-                : 'OPEN_TOP_VENTILATED'
-            )
-          }
-        />
 
-        {/* Powertrain Mode Toggle Switch (Battery-Only ~$3,200 vs H2 Hybrid ~$8,780) */}
-        <mesh
-          position={[0, 0.94, 0.2]}
-          onClick={(e) => {
-            e.stopPropagation();
-            setRebarH2PowertrainMode(
-              r.powertrainMode === 'H2_HYBRID' ? 'BATTERY_ONLY' : 'H2_HYBRID'
-            );
-          }}
-        >
-          <boxGeometry args={[0.36, 0.08, 0.22]} />
-          <meshStandardMaterial
-            color={r.powertrainMode === 'H2_HYBRID' ? '#0ea5e9' : '#22c55e'}
-            emissive={r.powertrainMode === 'H2_HYBRID' ? '#0284c7' : '#16a34a'}
-            emissiveIntensity={0.4}
-          />
-        </mesh>
-        <CanvasLabelSprite
-          text={
-            r.powertrainMode === 'H2_HYBRID'
-              ? `H2 HYBRID ($${bom.h2HybridUsd.toLocaleString('en-US')})`
-              : `BATTERY ONLY ($${bom.batteryOnlyUsd.toLocaleString('en-US')})`
-          }
-          position={[0, 1.18, 0.22]}
-          scale={[1.02, 0.2, 1]}
-          bg="#020617"
-          border={r.powertrainMode === 'H2_HYBRID' ? '#38bdf8' : '#22c55e'}
-          color="#e0f2fe"
-          onClick={() =>
-            setRebarH2PowertrainMode(
-              r.powertrainMode === 'H2_HYBRID' ? 'BATTERY_ONLY' : 'H2_HYBRID'
-            )
-          }
+        <RecessedControlConsole
+          title="H2 VENT & POWERTRAIN"
+          position={[0, 0.9, 0.18]}
+          pedestalHeight={0}
+          width={0.68}
+          height={0.34}
+          columns={2}
+          buttons={[
+            {
+              id: 'h2-vent-mode',
+              label: 'BAY VENT',
+              shortLabel:
+                r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED'
+                  ? 'OPEN VENT'
+                  : 'SOLID ROOF',
+              statusColor:
+                r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED' ? '#10b981' : '#ef4444',
+              active: r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED',
+              fault: r.fuelCellBayVentilation === 'SOLID_ROOF_TRAP',
+              secondaryDetail:
+                r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED'
+                  ? 'Open-top dorsal H2 venting safe'
+                  : 'TRAP: Solid canopy pockets H2 gas!',
+              onPress: () =>
+                selectFuelCellBayVentilation(
+                  r.fuelCellBayVentilation === 'OPEN_TOP_VENTILATED'
+                    ? 'SOLID_ROOF_TRAP'
+                    : 'OPEN_TOP_VENTILATED'
+                ),
+            },
+            {
+              id: 'powertrain-mode',
+              label: 'POWERTRAIN',
+              shortLabel: r.powertrainMode === 'H2_HYBRID' ? 'H2 HYBRID' : 'BATT ONLY',
+              statusColor: r.powertrainMode === 'H2_HYBRID' ? '#38bdf8' : '#22c55e',
+              active: true,
+              secondaryDetail:
+                r.powertrainMode === 'H2_HYBRID'
+                  ? `1.5kW PEM (${formatFromUsd(bom.h2HybridUsd, bomCurrency)})`
+                  : `48V 25Ah (${formatFromUsd(bom.batteryOnlyUsd, bomCurrency)})`,
+              onPress: () =>
+                setRebarH2PowertrainMode(
+                  r.powertrainMode === 'H2_HYBRID' ? 'BATTERY_ONLY' : 'H2_HYBRID'
+                ),
+            },
+          ]}
         />
       </group>
 
@@ -408,7 +413,7 @@ export function RebarH2ArmBayRig() {
         <OverheadTelemetryBoard
           headerTitle="BAY 8 · REBAR A706 + 4-DOF ARM + H2 LOOP"
           sheetCode="RBT-05"
-          tileLabels={['REBAR GRADE', 'H2 BAY VENT', 'NC SOLENOID', 'USD BOM']}
+          tileLabels={['REBAR GRADE', 'H2 BAY VENT', 'NC SOLENOID', `${bomCurrency} BOM`]}
           statusText={statusText}
           statusColor={statusColor}
           vacuumBar={r.rebarGradeSelected === 'ASTM_A706_WELDABLE' ? 'ASTM A706' : 'A615 TRAP'}
@@ -422,7 +427,7 @@ export function RebarH2ArmBayRig() {
                 : 'CLOSED'
           }
           chipOptimal={safety.bayVentilationSafe && !isFaultActive}
-          spindleRpmText={`$${bom.totalUsd.toLocaleString('en-US')}`}
+          spindleRpmText={formatFromUsd(bom.totalUsd, bomCurrency)}
         />
       </group>
 

@@ -9,6 +9,8 @@ import {
 import { useAppStore } from '../../state/useAppStore';
 import { CanvasLabelSprite, OverheadTelemetryBoard } from '../CanvasSign';
 import { InstructorNpc } from '../InstructorNpc';
+import { StepHighlightHalo } from './StepHighlightHalo';
+import { WorkshopEnvironment } from './WorkshopEnvironment';
 
 export function WeldingBayRig() {
   const w = useAppStore((s) => s.weldingCert);
@@ -68,11 +70,11 @@ export function WeldingBayRig() {
 
   return (
     <group>
-      {/* Concrete Hot-Work Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[14, 14]} />
-        <meshStandardMaterial color="#111827" roughness={0.95} />
-      </mesh>
+      {/* Upgraded Workshop Environment (Brushed Concrete + Hazard Tape + Overhead Lights) */}
+      <WorkshopEnvironment floorSize={[14, 14]} zoneSize={[4.6, 3.6]} />
+
+      {/* Current Linear Step Pulsing 3D Halo & Pointer */}
+      <StepHighlightHalo bayId="WELDING" />
 
       {/* Heavy Nitrided Steel Fixture Welding Table */}
       <mesh position={[0, 0.85, 0]} castShadow receiveShadow>

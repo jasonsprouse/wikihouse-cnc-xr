@@ -5,9 +5,12 @@ import {
 } from '../../domain/instructor/npcGuide';
 import { evaluateAssemblyElectricalSafety } from '../../domain/robotics/robotCertification';
 import { useAppStore } from '../../state/useAppStore';
-import { CanvasLabelSprite, OverheadTelemetryBoard } from '../CanvasSign';
+import { OverheadTelemetryBoard } from '../CanvasSign';
 import { InstructorNpc } from '../InstructorNpc';
 import { ModularRobotMesh } from '../robotics/ModularRobotMesh';
+import { RecessedControlConsole } from './RecessedControlConsole';
+import { StepHighlightHalo } from './StepHighlightHalo';
+import { WorkshopEnvironment } from './WorkshopEnvironment';
 
 export function RobotAssemblyBayRig() {
   const asm = useAppStore((s) => s.robotAssemblyCert);
@@ -49,11 +52,11 @@ export function RobotAssemblyBayRig() {
 
   return (
     <group>
-      {/* Anti-Static Bay Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[14, 14]} />
-        <meshStandardMaterial color="#0b1220" roughness={0.92} />
-      </mesh>
+      {/* Upgraded Workshop Environment (Brushed Concrete + Hazard Tape + Overhead Lights) */}
+      <WorkshopEnvironment floorSize={[14, 14]} zoneSize={[4.4, 3.4]} />
+
+      {/* Current Linear Step Pulsing 3D Halo & Pointer */}
+      <StepHighlightHalo bayId="ROBOT_ASSEMBLY" />
 
       {/* Heavy ESD Robot Assembly Workbench */}
       <group position={[0, 0, 0]}>
@@ -139,71 +142,79 @@ export function RobotAssemblyBayRig() {
         />
       </group>
 
-      {/* Left Station: 48V Current-Limited Bench Power Supply & CAN-FD Analyzer */}
-      <group position={[-0.95, 1.04, -0.35]}>
-        <mesh
-          castShadow
-          onClick={(e) => {
-            e.stopPropagation();
-            runRobotSmokeTest();
-          }}
-        >
-          <boxGeometry args={[0.38, 0.26, 0.28]} />
-          <meshStandardMaterial color="#0f172a" metalness={0.55} roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 0.02, 0.145]}>
-          <boxGeometry args={[0.28, 0.11, 0.01]} />
-          <meshStandardMaterial
-            color={asm.smokeTestPassed ? '#10b981' : '#f59e0b'}
-            emissive={asm.smokeTestPassed ? '#10b981' : '#f59e0b'}
-            emissiveIntensity={0.6}
-          />
-        </mesh>
-        <CanvasLabelSprite
-          text={asm.smokeTestPassed ? '48.6V / 0.85A OK' : '5A SMOKE TEST PSU'}
-          position={[0, 0.25, 0]}
-          scale={[0.88, 0.2, 1]}
-          bg="#020617"
-          border={asm.smokeTestPassed ? '#10b981' : '#f59e0b'}
-          color={asm.smokeTestPassed ? '#6ee7b7' : '#fde68a'}
-          onClick={runRobotSmokeTest}
+      {/* Left Station: 48V Current-Limited Bench Power Supply & Recessed Console */}
+      <group position={[-0.95, 0.9, -0.35]} rotation={[0, 0.25, 0]}>
+        <RecessedControlConsole
+          title="48V BUS & SMOKE PSU"
+          position={[0, 0, 0]}
+          pedestalHeight={0}
+          width={0.62}
+          height={0.32}
+          columns={2}
+          buttons={[
+            {
+              id: 'precharge-polarity',
+              label: '48V PRECHARGE',
+              shortLabel: asm.preChargeResistorVerified && asm.polarityVerified ? '48V OK' : 'PRE-CHG',
+              statusColor:
+                asm.preChargeResistorVerified && asm.polarityVerified ? '#10b981' : '#f59e0b',
+              active: asm.preChargeResistorVerified && asm.polarityVerified,
+              secondaryDetail: '+48.6V polarity & 50 Ohm pre-charge check',
+              onPress: () => {
+                if (!asm.polarityVerified) toggleRobotAsmFlag('polarityVerified');
+                else toggleRobotAsmFlag('preChargeResistorVerified');
+              },
+            },
+            {
+              id: 'smoke-test-psu',
+              label: '5A SMOKE PSU',
+              shortLabel: asm.smokeTestPassed ? '48.6V OK' : '5A TEST',
+              statusColor: asm.smokeTestPassed ? '#10b981' : '#38bdf8',
+              active: asm.smokeTestPassed,
+              secondaryDetail: asm.smokeTestPassed
+                ? '48.6V / 0.85A bench smoke test passed'
+                : 'Run 5A current-limited bench smoke test',
+              onPress: runRobotSmokeTest,
+            },
+          ]}
         />
       </group>
 
-      {/* Right Station: Digital Torque Wrench & CAN-FD 60 Ohm Terminator Dock */}
-      <group position={[0.96, 0.96, 0.25]}>
-        <mesh
-          castShadow
-          onClick={(e) => {
-            e.stopPropagation();
-            if (!asm.torqueAuditPassed) runHubTorqueAudit();
-            else if (!asm.canBusVerified) installCanBusTerminator();
-          }}
-        >
-          <boxGeometry args={[0.36, 0.1, 0.24]} />
-          <meshStandardMaterial
-            color={asm.torqueAuditPassed ? '#065f46' : '#7c2d12'}
-            metalness={0.45}
-            roughness={0.4}
-          />
-        </mesh>
-        <CanvasLabelSprite
-          text={
-            !asm.torqueAuditPassed
-              ? `TORQUE: ${asm.hubTorqueNm} N·m (LOW!)`
-              : !asm.canBusVerified
-                ? `CAN-FD: ${asm.canTerminationOhms} Ω (FIX!)`
-                : '28 N·m & 60 Ω OK'
-          }
-          position={[0, 0.24, 0]}
-          scale={[0.96, 0.2, 1]}
-          bg="#020617"
-          border={asm.torqueAuditPassed && asm.canBusVerified ? '#10b981' : '#f97316'}
-          color={asm.torqueAuditPassed && asm.canBusVerified ? '#6ee7b7' : '#fed7aa'}
-          onClick={() => {
-            if (!asm.torqueAuditPassed) runHubTorqueAudit();
-            else if (!asm.canBusVerified) installCanBusTerminator();
-          }}
+      {/* Right Station: Digital Torque Wrench & CAN-FD 60 Ohm Terminator Console */}
+      <group position={[0.96, 0.9, 0.25]} rotation={[0, -0.25, 0]}>
+        <RecessedControlConsole
+          title="TORQUE & CAN-FD DOCK"
+          position={[0, 0, 0]}
+          pedestalHeight={0}
+          width={0.64}
+          height={0.32}
+          columns={2}
+          buttons={[
+            {
+              id: 'hub-torque-audit',
+              label: 'HUB TORQUE',
+              shortLabel: asm.torqueAuditPassed ? '28 Nm OK' : `${asm.hubTorqueNm} Nm!`,
+              statusColor: asm.torqueAuditPassed ? '#10b981' : '#f97316',
+              active: asm.torqueAuditPassed,
+              fault: !asm.torqueAuditPassed,
+              secondaryDetail: asm.torqueAuditPassed
+                ? '4140 wheel hubs torqued to 28 +/-2 N*m'
+                : `Under-torqued (${asm.hubTorqueNm} N*m vs 28 N*m)`,
+              onPress: runHubTorqueAudit,
+            },
+            {
+              id: 'can-fd-term',
+              label: 'CAN-FD BUS',
+              shortLabel: asm.canBusVerified ? '60 OHM OK' : `${asm.canTerminationOhms} OHM!`,
+              statusColor: asm.canBusVerified ? '#10b981' : '#f59e0b',
+              active: asm.canBusVerified,
+              fault: !asm.canBusVerified,
+              secondaryDetail: asm.canBusVerified
+                ? 'Dual 120 Ohm terminators = 60.0 Ohm'
+                : 'Install 2nd 120 Ohm CAN-FD terminator',
+              onPress: installCanBusTerminator,
+            },
+          ]}
         />
       </group>
 

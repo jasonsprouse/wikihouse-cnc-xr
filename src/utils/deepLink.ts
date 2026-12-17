@@ -4,6 +4,11 @@ import { ROBOT_DESIGNS } from '../domain/robotics/robotCatalog';
 import type { PowertrainMode, RobotDesignId } from '../domain/robotics/types';
 import { WIKIHOUSE_DESIGNS, type WikiHouseDesignId } from '../domain/skylark/presets';
 import {
+  getApplicationTrackById,
+  type CertificationBayId,
+  type SectionId,
+} from '../domain/tracks/trackRegistry';
+import {
   useAppStore,
   type CircuitViewMode,
   type CutListDiscipline,
@@ -22,7 +27,7 @@ const VALID_TABS = new Set<WorkspaceTab>([
   'DOCS',
 ]);
 
-const VALID_BAYS = new Set<FabricationBayId>([
+const VALID_BAYS = new Set<CertificationBayId>([
   'ZONING_SAFETY',
   'WOOD_CNC',
   'WELDING',
@@ -31,7 +36,10 @@ const VALID_BAYS = new Set<FabricationBayId>([
   'ROBOT_ASSEMBLY',
   'ROBOT_TESTING',
   'REBAR_H2_ARM',
+  'HOUSE_RAISING',
 ]);
+
+const VALID_SECTIONS = new Set<SectionId>(['MACHINES', 'HOUSES', 'ROBOTS']);
 
 const VALID_POWERTRAINS = new Set<PowertrainMode>(['BATTERY_ONLY', 'H2_HYBRID']);
 
@@ -51,7 +59,9 @@ const VALID_CIRCUIT_VIEWS = new Set<CircuitViewMode>(['CIRCUIT', 'STATE_MACHINE'
 
 export interface ParsedDeepLink {
   tab?: WorkspaceTab;
-  bay?: FabricationBayId;
+  bay?: CertificationBayId;
+  section?: SectionId;
+  track?: string;
   house?: WikiHouseDesignId;
   robot?: RobotDesignId;
   powertrain?: PowertrainMode;
@@ -70,9 +80,19 @@ export function parseDeepLinkParams(search: string): ParsedDeepLink {
     result.tab = tabRaw;
   }
 
-  const bayRaw = params.get('bay')?.toUpperCase() as FabricationBayId | undefined;
+  const bayRaw = params.get('bay')?.toUpperCase() as CertificationBayId | undefined;
   if (bayRaw && VALID_BAYS.has(bayRaw)) {
     result.bay = bayRaw;
+  }
+
+  const sectionRaw = params.get('section')?.toUpperCase() as SectionId | undefined;
+  if (sectionRaw && VALID_SECTIONS.has(sectionRaw)) {
+    result.section = sectionRaw;
+  }
+
+  const trackRaw = params.get('track')?.toUpperCase();
+  if (trackRaw && getApplicationTrackById(trackRaw)) {
+    result.track = trackRaw;
   }
 
   const houseRaw = params.get('house')?.toUpperCase() as WikiHouseDesignId | undefined;
@@ -117,6 +137,16 @@ export function applyDeepLinkFromSearch(search: string): ParsedDeepLink {
   const parsed = parseDeepLinkParams(search);
   const state = useAppStore.getState();
 
+  if (parsed.section) {
+    state.setActiveSection(parsed.section);
+  }
+  if (parsed.track) {
+    state.setActiveTrackId(parsed.track);
+    const trackSpec = getApplicationTrackById(parsed.track);
+    if (trackSpec && trackSpec.section !== 'FUTURE' && !parsed.section) {
+      state.setActiveSection(trackSpec.section);
+    }
+  }
   if (parsed.house) {
     state.selectWikihouseDesign(parsed.house);
   }
@@ -142,8 +172,10 @@ export function applyDeepLinkFromSearch(search: string): ParsedDeepLink {
     state.setShowCircuitOverlay(true);
   }
 
-  if (parsed.bay) {
-    state.openBayInXrLab(parsed.bay);
+  if (parsed.bay === 'HOUSE_RAISING') {
+    state.openCertificationStationInXrLab('HOUSE_RAISING');
+  } else if (parsed.bay) {
+    state.openBayInXrLab(parsed.bay as FabricationBayId);
   } else if (parsed.tab) {
     state.setActiveTab(parsed.tab);
   } else if (parsed.diagram) {

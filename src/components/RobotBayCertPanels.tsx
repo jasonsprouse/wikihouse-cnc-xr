@@ -16,11 +16,16 @@ import {
   evaluateRobotTestTelemetry,
 } from '../domain/robotics/robotCertification';
 import { useAppStore } from '../state/useAppStore';
-import { SignMasterFooterButton } from './MakerspaceBayCertPanels';
+import {
+  SignMasterFooterButton,
+  TimedEStopDrillBar,
+  VirtualInspectionToolBar,
+} from './MakerspaceBayCertPanels';
 
 export function RobotAssemblyCertPanel() {
   const a = useAppStore((s) => s.robotAssemblyCert);
   const robotBom = useAppStore((s) => s.robotBom);
+  const asmProbe = useAppStore((s) => s.inspectionReadings['ROBOT_ASSEMBLY']);
   const toggleFlag = useAppStore((s) => s.toggleRobotAsmFlag);
   const runTorque = useAppStore((s) => s.runHubTorqueAudit);
   const installCan = useAppStore((s) => s.installCanBusTerminator);
@@ -214,18 +219,22 @@ export function RobotAssemblyCertPanel() {
       </div>
 
       {/* Step 4: Megohmmeter Insulation QA */}
-      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
-        <div className="mb-1.5 flex justify-between font-semibold text-slate-200">
+      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 space-y-2">
+        <div className="flex justify-between font-semibold text-slate-200">
           <span>4. Megohmmeter Insulation QA</span>
           <span className="font-mono text-[10px] text-emerald-300">Spec: ≥ 10.0 MΩ</span>
         </div>
-        <div className="mb-2 rounded bg-slate-950 py-1.5 text-center font-mono text-base font-bold text-amber-300">
-          {a.smokeTestPassed ? `${a.insulationResistanceMOhm.toFixed(1)} MΩ (Chassis-to-48V)` : '— . — MΩ'}
+        <VirtualInspectionToolBar
+          bayId="ROBOT_ASSEMBLY"
+          allowedTools={['DIGITAL_MULTIMETER', 'TORQUE_WRENCH']}
+        />
+        <div className="rounded bg-slate-950 py-1.5 text-center font-mono text-base font-bold text-amber-300">
+          {a.smokeTestPassed && asmProbe ? `${a.insulationResistanceMOhm.toFixed(1)} MΩ (Chassis-to-48V)` : '— . — MΩ'}
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
-            disabled={!a.smokeTestPassed}
+            disabled={!a.smokeTestPassed || !asmProbe}
             onClick={() => submitQa('PASS')}
             className="rounded border border-emerald-500/50 bg-emerald-500/10 py-1.5 font-bold text-emerald-300 disabled:opacity-40"
           >
@@ -233,7 +242,7 @@ export function RobotAssemblyCertPanel() {
           </button>
           <button
             type="button"
-            disabled={!a.smokeTestPassed}
+            disabled={!a.smokeTestPassed || !asmProbe}
             onClick={() => submitQa('FAIL')}
             className="rounded border border-amber-500/50 bg-amber-500/10 py-1.5 font-bold text-amber-300 disabled:opacity-40"
           >
@@ -260,6 +269,7 @@ export function RobotAssemblyCertPanel() {
 export function RobotTestingCertPanel() {
   const t = useAppStore((s) => s.robotTestingCert);
   const robotBom = useAppStore((s) => s.robotBom);
+  const testProbe = useAppStore((s) => s.inspectionReadings['ROBOT_TESTING']);
   const toggleFlag = useAppStore((s) => s.toggleRobotTestFlag);
   const toggleEStop = useAppStore((s) => s.toggleRobotTestEStop);
   const setSpeed = useAppStore((s) => s.setRobotTestSpeed);
@@ -444,21 +454,27 @@ export function RobotTestingCertPanel() {
             {t.watchdogFaultHandled ? '✓' : '○'} Watchdog
           </div>
         </div>
+
+        <TimedEStopDrillBar bayId="ROBOT_TESTING" faultKind="PEDESTRIAN_LIDAR" />
       </div>
 
       {/* Step 4: Stopping Distance QA */}
-      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
-        <div className="mb-1.5 flex justify-between font-semibold text-slate-200">
+      <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 space-y-2">
+        <div className="flex justify-between font-semibold text-slate-200">
           <span>4. IEC 60204-1 Stopping Distance QA</span>
           <span className="font-mono text-[10px] text-cyan-300">Spec: ≤ 0.50 m</span>
         </div>
-        <div className="mb-2 rounded bg-slate-950 py-1.5 text-center font-mono text-base font-bold text-emerald-300">
-          {t.testCompleted ? `${t.measuredStopDistanceM.toFixed(2)} m (from 1.2 m/s)` : '— . — m'}
+        <VirtualInspectionToolBar
+          bayId="ROBOT_TESTING"
+          allowedTools={['VIRTUAL_CALIPER']}
+        />
+        <div className="rounded bg-slate-950 py-1.5 text-center font-mono text-base font-bold text-emerald-300">
+          {t.testCompleted && testProbe ? `${t.measuredStopDistanceM.toFixed(2)} m (from 1.2 m/s)` : '— . — m'}
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
-            disabled={!t.testCompleted}
+            disabled={!t.testCompleted || !testProbe}
             onClick={() => submitQa('PASS')}
             className="rounded border border-emerald-500/50 bg-emerald-500/10 py-1.5 font-bold text-emerald-300 disabled:opacity-40"
           >
@@ -466,7 +482,7 @@ export function RobotTestingCertPanel() {
           </button>
           <button
             type="button"
-            disabled={!t.testCompleted}
+            disabled={!t.testCompleted || !testProbe}
             onClick={() => submitQa('FAIL')}
             className="rounded border border-amber-500/50 bg-amber-500/10 py-1.5 font-bold text-amber-300 disabled:opacity-40"
           >

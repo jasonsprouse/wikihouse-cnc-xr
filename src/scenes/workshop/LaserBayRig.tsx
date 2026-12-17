@@ -8,6 +8,8 @@ import {
 import { useAppStore } from '../../state/useAppStore';
 import { CanvasLabelSprite, OverheadTelemetryBoard } from '../CanvasSign';
 import { InstructorNpc } from '../InstructorNpc';
+import { StepHighlightHalo } from './StepHighlightHalo';
+import { WorkshopEnvironment } from './WorkshopEnvironment';
 
 export function LaserBayRig() {
   const l = useAppStore((s) => s.laserCert);
@@ -17,6 +19,7 @@ export function LaserBayRig() {
   const showInstructorNpc = useAppStore((s) => s.showInstructorNpc);
   const toggleLaserFlag = useAppStore((s) => s.toggleLaserFlag);
   const toggleLaserEStop = useAppStore((s) => s.toggleLaserEStop);
+  const resolveTimedDrillByEStop = useAppStore((s) => s.resolveTimedDrillByEStop);
   const tickLaserSim = useAppStore((s) => s.tickLaserSim);
 
   const headRef = useRef<THREE.Group>(null);
@@ -117,10 +120,11 @@ export function LaserBayRig() {
 
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[14, 14]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.92} />
-      </mesh>
+      {/* Upgraded Workshop Environment (Brushed Concrete + Hazard Tape + Overhead Lights) */}
+      <WorkshopEnvironment floorSize={[14, 14]} zoneSize={[4.8, 3.6]} />
+
+      {/* Current Linear Step Pulsing 3D Halo & Pointer */}
+      <StepHighlightHalo bayId="LASER" />
 
       {/* Enclosed 3kW Fiber / CO2 Laser Bed Chassis */}
       <mesh position={[0, 0.46, 0]} castShadow receiveShadow>
@@ -182,6 +186,7 @@ export function LaserBayRig() {
         position={[-1.75, 0, 0.75]}
         onClick={(e) => {
           e.stopPropagation();
+          resolveTimedDrillByEStop();
           toggleLaserEStop();
         }}
       >

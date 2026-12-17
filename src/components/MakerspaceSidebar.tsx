@@ -9,6 +9,7 @@ import {
   Wind,
   Zap,
 } from 'lucide-react';
+import { convertEurToUsd, formatFromEur } from '../domain/bom/masterBom';
 import { getFacilityInstructorGuidance } from '../domain/instructor/npcGuide';
 import type { EquipmentTier } from '../domain/makerspace/types';
 import { useAppStore } from '../state/useAppStore';
@@ -22,6 +23,7 @@ export function MakerspaceSidebar() {
   const stockChecklist = useAppStore((s) => s.stockChecklist);
   const toggleStockCheck = useAppStore((s) => s.toggleStockCheck);
   const powertrainMode = useAppStore((s) => s.rebarH2ArmCert.powertrainMode);
+  const bomCurrency = useAppStore((s) => s.bomCurrency);
   const showInstructorNpc = useAppStore((s) => s.showInstructorNpc);
   const toggleInstructorNpc = useAppStore((s) => s.toggleInstructorNpc);
   const updateFacilityConfig = useAppStore((s) => s.updateFacilityConfig);
@@ -95,9 +97,11 @@ export function MakerspaceSidebar() {
             <div className="text-[9px] text-slate-500">CFM + {bom.compressedAirCfm} Air</div>
           </div>
           <div>
-            <div className="text-[10px] text-slate-400">CAPEX</div>
+            <div className="text-[10px] text-slate-400">CAPEX ({bomCurrency})</div>
             <div className="text-sm font-bold text-emerald-400">
-              €{Math.round(bom.totalEquipmentCostEur / 1000)}k
+              {bomCurrency === 'USD'
+                ? `$${Math.round(convertEurToUsd(bom.totalEquipmentCostEur) / 1000)}k`
+                : `€${Math.round(bom.totalEquipmentCostEur / 1000)}k`}
             </div>
             <div className="text-[9px] text-slate-500">{bom.floorAreaM2} m² floor</div>
           </div>
@@ -331,12 +335,12 @@ export function MakerspaceSidebar() {
           </div>
           <div className="flex justify-between text-slate-300">
             <span>Metal + Acrylic Raw Stock:</span>
-            <span>€{fabrication.totalMetalAndAcrylicCostEur.toLocaleString()}</span>
+            <span>{formatFromEur(fabrication.totalMetalAndAcrylicCostEur, bomCurrency)}</span>
           </div>
           <div className="flex justify-between text-slate-300">
             <span>Est. Savings vs Bought Brackets/Skids:</span>
             <span className="font-bold text-emerald-400">
-              +€{fabrication.estimatedInHouseHardwareSavingsEur.toLocaleString()}
+              +{formatFromEur(fabrication.estimatedInHouseHardwareSavingsEur, bomCurrency)}
             </span>
           </div>
           <div className="flex justify-between text-slate-400">
@@ -359,7 +363,7 @@ export function MakerspaceSidebar() {
                 <div className="flex items-start justify-between gap-2">
                   <span className="font-medium text-slate-200">{eq.name}</span>
                   <span className="shrink-0 font-mono font-bold text-amber-300">
-                    €{eq.unitCostEur.toLocaleString()}
+                    {formatFromEur(eq.unitCostEur, bomCurrency)}
                   </span>
                 </div>
                 <div className="mt-0.5 font-mono text-[10px] text-slate-400">

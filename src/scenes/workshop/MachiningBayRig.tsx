@@ -9,6 +9,8 @@ import {
 import { useAppStore } from '../../state/useAppStore';
 import { CanvasLabelSprite, OverheadTelemetryBoard } from '../CanvasSign';
 import { InstructorNpc } from '../InstructorNpc';
+import { StepHighlightHalo } from './StepHighlightHalo';
+import { WorkshopEnvironment } from './WorkshopEnvironment';
 
 export function MachiningBayRig() {
   const m = useAppStore((s) => s.machiningCert);
@@ -55,10 +57,11 @@ export function MachiningBayRig() {
 
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[14, 14]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.92} />
-      </mesh>
+      {/* Upgraded Workshop Environment (Brushed Concrete + Hazard Tape + Overhead Lights) */}
+      <WorkshopEnvironment floorSize={[14, 14]} zoneSize={[4.4, 3.2]} />
+
+      {/* Current Linear Step Pulsing 3D Halo & Pointer */}
+      <StepHighlightHalo bayId="MACHINING" />
 
       {/* Precision Tool-Room Lathe Base & Ways */}
       <mesh position={[0, 0.42, 0]} castShadow receiveShadow>

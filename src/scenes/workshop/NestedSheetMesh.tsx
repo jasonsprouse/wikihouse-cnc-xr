@@ -1,7 +1,8 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { DXF_LAYER_MAP, SHEET_MATERIAL_SPECS } from '../../domain/skylark/catalog';
-import type { NestedSheet, WikiHouseDxfLayer } from '../../domain/skylark/types';
+import type { NestedSheet, PlacedPart, WikiHouseDxfLayer } from '../../domain/skylark/types';
+import { useAppStore } from '../../state/useAppStore';
 
 interface NestedSheetMeshProps {
   sheet: NestedSheet | undefined;
@@ -25,6 +26,30 @@ export function NestedSheetMesh({
   vacuumLeakFaultActive,
   position,
 }: NestedSheetMeshProps) {
+  const highlightedPartIds = useAppStore((s) => s.highlightedPartIds);
+  const selectBomPart = useAppStore((s) => s.selectBomPart);
+  const groupRef = useRef<THREE.Group>(null);
+
+  const isPartHighlighted = useMemo(() => {
+    const set = new Set(highlightedPartIds);
+    return (placed: PlacedPart): boolean => {
+      if (!sheet || set.size === 0) return false;
+      if (set.has(placed.part.partUid) || set.has(sheet.sheetCode)) return true;
+      if (placed.part.material === 'SPRUCE_PLY_18' && set.has('WOOD_SHEET_SPRUCE_18')) {
+        return true;
+      }
+      if (placed.part.material === 'OSB3_18' && set.has('WOOD_SHEET_OSB3_18')) {
+        return true;
+      }
+      return false;
+    };
+  }, [highlightedPartIds, sheet]);
+
+  const highlightedParts = useMemo(
+    () => (sheet ? sheet.parts.filter((p) => isPartHighlighted(p)) : []),
+    [sheet, isPartHighlighted]
+  );
+
   const { canvas, texture } = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = 1220;
@@ -99,9 +124,13 @@ export function NestedSheetMesh({
 
       const isFullyCut = idx < Math.floor(completedFloat);
       const isCuttingNow = idx === Math.floor(completedFloat) && cutProgress > 0 && cutProgress < 1;
+      const isBomHighlighted = isPartHighlighted(placed);
 
-      // Slight highlight fill on cut or active parts
-      if (isFullyCut) {
+      // Slight highlight fill on cut, active, or BOM-selected parts
+      if (isBomHighlighted) {
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.34)';
+        ctx.fillRect(px, py, pw, ph);
+      } else if (isFullyCut) {
         ctx.fillStyle = 'rgba(255, 250, 235, 0.14)';
         ctx.fillRect(px, py, pw, ph);
       } else if (isCuttingNow) {
@@ -172,8 +201,14 @@ export function NestedSheetMesh({
         ctx.strokeRect(px, py, pw, ph);
       }
       if (showDxfOverlay && visibleLayers['4_ANYTOOL_CUTTHROUGH_OUTSIDE']) {
-        ctx.strokeStyle = DXF_LAYER_MAP['4_ANYTOOL_CUTTHROUGH_OUTSIDE'].hexColor;
-        ctx.lineWidth = isCuttingNow ? 3.5 : 2;
+        ctx.strokeStyle = isBomHighlighted
+          ? '#22d3ee'
+          : DXF_LAYER_MAP['4_ANYTOOL_CUTTHROUGH_OUTSIDE'].hexColor;
+        ctx.lineWidth = isBomHighlighted ? 5 : isCuttingNow ? 3.5 : 2;
+        ctx.strokeRect(px, py, pw, ph);
+      } else if (isBomHighlighted) {
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 5;
         ctx.strokeRect(px, py, pw, ph);
       }
 
@@ -196,20 +231,81 @@ export function NestedSheetMesh({
     }
 
     texture.needsUpdate = true;
-  }, [canvas, texture, sheet, showDxfOverlay, visibleLayers, cutProgress, vacuumLeakFaultActive]);
+  }, [
+    canvas,
+    texture,
+    sheet,
+    showDxfOverlay,
+    visibleLayers,
+    cutProgress,
+    vacuumLeakFaultActive,
+    isPartHighlighted,
+  ]);
 
   // Slight visual sheet shift warning if vacuum drops during cutting
   const shiftX = vacuumLeakFaultActive ? 0.015 : 0;
 
   return (
-    <mesh position={[position[0] + shiftX, position[1], position[2]]} castShadow receiveShadow>
-      <boxGeometry args={[2.44, 0.018, 1.22]} />
-      <meshStandardMaterial attach="material-0" color="#9e7848" roughness={0.85} />
-      <meshStandardMaterial attach="material-1" color="#9e7848" roughness={0.85} />
-      <meshStandardMaterial attach="material-2" map={texture} roughness={0.78} />
-      <meshStandardMaterial attach="material-3" color="#9e7848" roughness={0.85} />
-      <meshStandardMaterial attach="material-4" color="#9e7848" roughness={0.85} />
-      <meshStandardMaterial attach="material-5" color="#9e7848" roughness={0.85} />
-    </mesh>
+    <group ref={groupRef} position={[position[0] + shiftX, position[1], position[2]]}>
+      <mesh
+        castShadow
+        receiveShadow
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!sheet || !groupRef.current) return;
+          const local = groupRef.current.worldToLocal(e.point.clone());
+          const xMm = (local.x + 1.22) * 1000;
+          const yMm = (0.61 - local.z) * 1000;
+          const hit = sheet.parts.find(
+            (p) =>
+              xMm >= p.xMm &&
+              xMm <= p.xMm + p.placedWidthMm &&
+              yMm >= p.yMm &&
+              yMm <= p.yMm + p.placedHeightMm
+          );
+          if (hit) {
+            selectBomPart(hit.part.partUid, [
+              hit.part.partUid,
+              hit.part.material === 'SPRUCE_PLY_18'
+                ? 'WOOD_SHEET_SPRUCE_18'
+                : 'WOOD_SHEET_OSB3_18',
+            ]);
+          } else {
+            selectBomPart(
+              sheet.sheetCode,
+              sheet.parts.slice(0, 12).map((p) => p.part.partUid)
+            );
+          }
+        }}
+      >
+        <boxGeometry args={[2.44, 0.018, 1.22]} />
+        <meshStandardMaterial attach="material-0" color="#9e7848" roughness={0.85} />
+        <meshStandardMaterial attach="material-1" color="#9e7848" roughness={0.85} />
+        <meshStandardMaterial attach="material-2" map={texture} roughness={0.78} />
+        <meshStandardMaterial attach="material-3" color="#9e7848" roughness={0.85} />
+        <meshStandardMaterial attach="material-4" color="#9e7848" roughness={0.85} />
+        <meshStandardMaterial attach="material-5" color="#9e7848" roughness={0.85} />
+      </mesh>
+
+      {/* Glowing Cyan 3D Highlight Overlay for BOM-selected parts */}
+      {highlightedParts.map((placed) => {
+        const cx = -1.22 + (placed.xMm + placed.placedWidthMm / 2) / 1000;
+        const cz = 0.61 - (placed.yMm + placed.placedHeightMm / 2) / 1000;
+        const sx = Math.max(0.02, placed.placedWidthMm / 1000);
+        const sz = Math.max(0.02, placed.placedHeightMm / 1000);
+        return (
+          <mesh key={`hl-${placed.part.partUid}`} position={[cx, 0.012, cz]}>
+            <boxGeometry args={[sx, 0.005, sz]} />
+            <meshStandardMaterial
+              color="#22d3ee"
+              emissive="#22d3ee"
+              emissiveIntensity={0.85}
+              transparent
+              opacity={0.42}
+            />
+          </mesh>
+        );
+      })}
+    </group>
   );
 }

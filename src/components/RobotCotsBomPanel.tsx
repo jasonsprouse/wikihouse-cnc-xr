@@ -1,4 +1,5 @@
 import { BatteryCharging, Bot, Cpu, Download, Flame, Wrench } from 'lucide-react';
+import { formatFromEur, formatFromUsd } from '../domain/bom/masterBom';
 import { triggerBrowserDownload } from '../domain/exporters/csvJsonExporter';
 import { getRebarH2BomSummary } from '../domain/robotics/rebarH2Engine';
 import { useAppStore } from '../state/useAppStore';
@@ -9,6 +10,11 @@ export function RobotCotsBomPanel() {
   const powertrainMode = useAppStore((s) => s.rebarH2ArmCert.powertrainMode);
   const setPowertrainMode = useAppStore((s) => s.setRebarH2PowertrainMode);
   const openBayInXrLab = useAppStore((s) => s.openBayInXrLab);
+  const bomCurrency = useAppStore((s) => s.bomCurrency);
+  const setBomCurrency = useAppStore((s) => s.setBomCurrency);
+  const selectedBomPartId = useAppStore((s) => s.selectedBomPartId);
+  const highlightedPartIds = useAppStore((s) => s.highlightedPartIds);
+  const selectBomPart = useAppStore((s) => s.selectBomPart);
 
   const isRebarH2Active =
     activeUnit.baseId === 'REBAR_H2_QUADRUPED_ARM' ||
@@ -59,7 +65,23 @@ export function RobotCotsBomPanel() {
               {robotBom.quantity}× {robotBom.robotLabel} ({robotBom.chassisMaterialLabel})
             </h3>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5 font-mono text-[10px]">
+              {(['USD', 'EUR'] as const).map((cur) => (
+                <button
+                  key={cur}
+                  type="button"
+                  onClick={() => setBomCurrency(cur)}
+                  className={`rounded px-2 py-1 font-bold transition ${
+                    bomCurrency === cur
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {cur}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={handleExportBomCsv}
@@ -100,23 +122,24 @@ export function RobotCotsBomPanel() {
           <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
             <div className="font-mono text-[10px] uppercase text-slate-400">In-House Unit Build Cost</div>
             <div className="mt-1 font-mono text-xl font-bold text-emerald-400">
-              €{robotBom.inHouseUnitCostEur.toLocaleString()}
+              {formatFromEur(robotBom.inHouseUnitCostEur, bomCurrency)}
             </div>
             <div className="text-[11px] text-slate-400">
-              €{robotBom.cotsCostPerRobotEur.toLocaleString()} COTS + €{robotBom.rawFabricationCostPerRobotEur} stock
+              {formatFromEur(robotBom.cotsCostPerRobotEur, bomCurrency)} COTS +{' '}
+              {formatFromEur(robotBom.rawFabricationCostPerRobotEur, bomCurrency)} stock
             </div>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
             <div className="font-mono text-[10px] uppercase text-slate-400">Commercial OEM Equivalent</div>
             <div className="mt-1 font-mono text-xl font-bold text-slate-200">
-              €{robotBom.oemReferenceUnitCostEur.toLocaleString()}
+              {formatFromEur(robotBom.oemReferenceUnitCostEur, bomCurrency)}
             </div>
             <div className="text-[11px] text-slate-400">Base + proprietary module pricing</div>
           </div>
           <div className="rounded-xl border border-amber-500/40 bg-amber-950/20 p-3.5">
             <div className="font-mono text-[10px] uppercase text-amber-400">Microfactory Savings / Unit</div>
             <div className="mt-1 font-mono text-xl font-bold text-amber-300">
-              €{robotBom.savingsPerRobotEur.toLocaleString()}
+              {formatFromEur(robotBom.savingsPerRobotEur, bomCurrency)}
             </div>
             <div className="text-[11px] text-amber-200/80">
               {Math.round((robotBom.savingsPerRobotEur / Math.max(1, robotBom.oemReferenceUnitCostEur)) * 100)}% CapEx reduction
@@ -127,10 +150,10 @@ export function RobotCotsBomPanel() {
               Batch Savings ({robotBom.quantity} Robots)
             </div>
             <div className="mt-1 font-mono text-xl font-bold text-cyan-300">
-              €{robotBom.totalBatchSavingsEur.toLocaleString()}
+              {formatFromEur(robotBom.totalBatchSavingsEur, bomCurrency)}
             </div>
             <div className="text-[11px] text-cyan-200/80">
-              Total batch build: €{robotBom.totalBatchInHouseCostEur.toLocaleString()}
+              Total batch build: {formatFromEur(robotBom.totalBatchInHouseCostEur, bomCurrency)}
             </div>
           </div>
         </div>
@@ -140,7 +163,7 @@ export function RobotCotsBomPanel() {
           <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
             <span className="flex items-center gap-2 text-xs font-bold text-slate-200">
               <Bot className="h-4 w-4 text-emerald-400" />
-              COTS Electronics, Battery, Actuation &amp; Safety Line Items
+              COTS Electronics, Battery, Actuation &amp; Safety Line Items (Click row to highlight 3D)
             </span>
             <span className="font-mono text-[11px] text-slate-400">
               Fabricated Parts Paired: {robotBom.woodPartsCount} Wood · {robotBom.laserPartsCount} Laser ·{' '}
@@ -155,34 +178,63 @@ export function RobotCotsBomPanel() {
                   <th className="px-4 py-2.5">Component &amp; Spec</th>
                   <th className="px-4 py-2.5 text-right">Per Robot</th>
                   <th className="px-4 py-2.5 text-right">Batch Qty</th>
-                  <th className="px-4 py-2.5 text-right">Unit (€)</th>
-                  <th className="px-4 py-2.5 text-right">Line Total (€)</th>
+                  <th className="px-4 py-2.5 text-right">Unit ({bomCurrency})</th>
+                  <th className="px-4 py-2.5 text-right">Line Total ({bomCurrency})</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {robotBom.cotsItems.map((item) => (
-                  <tr key={item.sku} className="hover:bg-slate-800/30">
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-cyan-300">{item.sku}</td>
-                    <td className="px-4 py-2.5">
-                      <div className="font-semibold text-slate-100">{item.name}</div>
-                      <div className="text-[11px] text-slate-400">{item.spec}</div>
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono text-slate-300">{item.qtyPerRobot}</td>
-                    <td className="px-4 py-2.5 text-right font-mono font-bold text-amber-300">{item.totalQty}</td>
-                    <td className="px-4 py-2.5 text-right font-mono text-slate-300">
-                      €{item.unitCostEur.toLocaleString()}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono font-bold text-emerald-300">
-                      €{item.lineTotalEur.toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
+                {robotBom.cotsItems.map((item) => {
+                  const mappedPartId =
+                    item.category === 'POWER_BMS'
+                      ? 'RBT_48V_BATTERY'
+                      : item.category === 'ACTUATION'
+                        ? 'RBT_BLDC_DRIVE'
+                        : item.category === 'SAFETY_PLC'
+                          ? 'RBT_STM32_SAFETY'
+                          : item.category === 'SENSORS' || item.category === 'COMPUTE'
+                            ? 'RBT_ROS2_LIDAR'
+                            : 'RBT_PAYLOAD_BAY';
+                  const active =
+                    selectedBomPartId === mappedPartId ||
+                    highlightedPartIds.includes(mappedPartId) ||
+                    highlightedPartIds.includes(item.sku);
+                  return (
+                    <tr
+                      key={item.sku}
+                      onClick={() =>
+                        selectBomPart(
+                          active ? null : mappedPartId,
+                          active ? [] : [item.sku, mappedPartId]
+                        )
+                      }
+                      className={`cursor-pointer transition ${
+                        active
+                          ? 'bg-cyan-500/15 ring-1 ring-inset ring-cyan-400/70'
+                          : 'hover:bg-slate-800/30'
+                      }`}
+                    >
+                      <td className="px-4 py-2.5 font-mono text-[11px] text-cyan-300">{item.sku}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="font-semibold text-slate-100">{item.name}</div>
+                        <div className="text-[11px] text-slate-400">{item.spec}</div>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono text-slate-300">{item.qtyPerRobot}</td>
+                      <td className="px-4 py-2.5 text-right font-mono font-bold text-amber-300">{item.totalQty}</td>
+                      <td className="px-4 py-2.5 text-right font-mono text-slate-300">
+                        {formatFromEur(item.unitCostEur, bomCurrency)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono font-bold text-emerald-300">
+                        {formatFromEur(item.lineTotalEur, bomCurrency)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </div>
 
-        {/* Synchronized Rebar Space-Frame + H2-Hybrid + 4-DOF Arm USD BOM */}
+        {/* Synchronized Rebar Space-Frame + H2-Hybrid + 4-DOF Arm BOM */}
         <div
           className={`overflow-hidden rounded-xl border ${
             isRebarH2Active
@@ -195,15 +247,15 @@ export function RobotCotsBomPanel() {
               <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-wider text-orange-400">
                 <BatteryCharging className="h-3.5 w-3.5" />
                 {isRebarH2Active
-                  ? 'Active Rebar Space-Frame + 4-DOF Arm + H2 Powertrain USD BOM'
-                  : 'Rebar Space-Frame + 4-DOF Arm + H2 Drop-In Reference USD BOM'}
+                  ? 'Active Rebar Space-Frame + 4-DOF Arm + H2 Powertrain BOM'
+                  : 'Rebar Space-Frame + 4-DOF Arm + H2 Drop-In Reference BOM'}
               </div>
               <div className="mt-0.5 text-sm font-bold text-slate-100">
                 {powertrainMode === 'H2_HYBRID'
-                  ? `H2-Electric Hybrid Build — $${rebarUsdBom.h2HybridUsd.toLocaleString('en-US')} USD`
-                  : `Battery-Only Test Build — $${rebarUsdBom.batteryOnlyUsd.toLocaleString('en-US')} USD`}{' '}
+                  ? `H2-Electric Hybrid Build — ${formatFromUsd(rebarUsdBom.h2HybridUsd, bomCurrency)}`
+                  : `Battery-Only Test Build — ${formatFromUsd(rebarUsdBom.batteryOnlyUsd, bomCurrency)}`}{' '}
                 <span className="font-mono text-xs font-normal text-slate-400">
-                  (H2 Drop-In Delta: +${rebarUsdBom.h2DropInDeltaUsd.toLocaleString('en-US')} USD)
+                  (H2 Drop-In Delta: +{formatFromUsd(rebarUsdBom.h2DropInDeltaUsd, bomCurrency)})
                 </span>
               </div>
             </div>
@@ -219,7 +271,7 @@ export function RobotCotsBomPanel() {
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  Battery-Only (${rebarUsdBom.batteryOnlyUsd.toLocaleString('en-US')})
+                  Battery-Only ({formatFromUsd(rebarUsdBom.batteryOnlyUsd, bomCurrency)})
                 </button>
                 <button
                   type="button"
@@ -230,7 +282,7 @@ export function RobotCotsBomPanel() {
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  H2-Hybrid (${rebarUsdBom.h2HybridUsd.toLocaleString('en-US')})
+                  H2-Hybrid ({formatFromUsd(rebarUsdBom.h2HybridUsd, bomCurrency)})
                 </button>
               </div>
               <button
@@ -252,26 +304,59 @@ export function RobotCotsBomPanel() {
                   <th className="px-4 py-2">Subsystem</th>
                   <th className="px-4 py-2">Component &amp; Spec</th>
                   <th className="px-4 py-2 text-right">Qty</th>
-                  <th className="px-4 py-2 text-right">Line Total (USD)</th>
+                  <th className="px-4 py-2 text-right">Line Total ({bomCurrency})</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
-                {rebarUsdBom.items.map((item) => (
-                  <tr key={item.sku} className="hover:bg-slate-800/30">
-                    <td className="px-4 py-2 font-mono text-[11px] text-orange-300">{item.sku}</td>
-                    <td className="px-4 py-2 font-mono text-[10px] text-slate-400">
-                      {item.subsystem}
-                    </td>
-                    <td className="px-4 py-2">
-                      <div className="font-semibold text-slate-100">{item.name}</div>
-                      <div className="text-[11px] text-slate-400">{item.spec}</div>
-                    </td>
-                    <td className="px-4 py-2 text-right font-mono text-slate-300">{item.qty}</td>
-                    <td className="px-4 py-2 text-right font-mono font-bold text-emerald-300">
-                      ${item.lineTotalUsd.toLocaleString('en-US')}
-                    </td>
-                  </tr>
-                ))}
+                {rebarUsdBom.items.map((item) => {
+                  const mappedPartId =
+                    item.subsystem === 'FRAME_REBAR'
+                      ? 'REBAR_A706_TRUSS'
+                      : item.subsystem === 'MANIPULATOR_4DOF'
+                        ? 'RBT_4DOF_ARM'
+                        : item.subsystem === 'DRIVETRAIN_VESC'
+                          ? 'RBT_BLDC_DRIVE'
+                          : item.subsystem === 'COMPUTE_ROS2'
+                            ? 'RBT_ROS2_LIDAR'
+                            : item.subsystem === 'SAFETY_LOOP'
+                              ? 'RBT_STM32_SAFETY'
+                              : item.subsystem === 'BATTERY_BUFFER'
+                                ? 'RBT_48V_BATTERY'
+                                : 'RBT_H2_PEM_BAY';
+                  const active =
+                    selectedBomPartId === mappedPartId ||
+                    highlightedPartIds.includes(mappedPartId) ||
+                    highlightedPartIds.includes(item.sku);
+                  return (
+                    <tr
+                      key={item.sku}
+                      onClick={() =>
+                        selectBomPart(
+                          active ? null : mappedPartId,
+                          active ? [] : [item.sku, mappedPartId]
+                        )
+                      }
+                      className={`cursor-pointer transition ${
+                        active
+                          ? 'bg-cyan-500/15 ring-1 ring-inset ring-cyan-400/70'
+                          : 'hover:bg-slate-800/30'
+                      }`}
+                    >
+                      <td className="px-4 py-2 font-mono text-[11px] text-orange-300">{item.sku}</td>
+                      <td className="px-4 py-2 font-mono text-[10px] text-slate-400">
+                        {item.subsystem}
+                      </td>
+                      <td className="px-4 py-2">
+                        <div className="font-semibold text-slate-100">{item.name}</div>
+                        <div className="text-[11px] text-slate-400">{item.spec}</div>
+                      </td>
+                      <td className="px-4 py-2 text-right font-mono text-slate-300">{item.qty}</td>
+                      <td className="px-4 py-2 text-right font-mono font-bold text-emerald-300">
+                        {formatFromUsd(item.lineTotalUsd, bomCurrency)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -107,8 +107,159 @@ import {
 } from '../domain/workflow/projectCircuit';
 import type { XrStationAnchor } from '../xr/xrStore';
 import type { OperationalDiagramId } from '../domain/diagrams/componentDiagrams';
+import type {
+  CertificationBayId,
+  CertificationTrackId,
+  SectionId,
+} from '../domain/tracks/trackRegistry';
+import { getTrackRequiredBays } from '../domain/tracks/trackRegistry';
+import type { BomCurrency, BomSourcingTier } from '../domain/bom/masterBom';
+import { playWorkshopCue } from '../domain/audio/workshopAudio';
+import {
+  GUIDED_STARTER_BUILDS,
+  type GuidedStarterChoice,
+} from '../domain/guided/guidedBuild';
+import {
+  type CredentialTier,
+  evaluateProctoredGate,
+  evaluateQaVerdictAgainstSample,
+  generateRandomizedExamSamples,
+} from '../domain/certification/proctoredGating';
 
 export type CircuitViewMode = 'CIRCUIT' | 'STATE_MACHINE';
+
+export type PostProcessorId =
+  | 'GRBL_LINUXCNC'
+  | 'MACH3_4'
+  | 'SHOPBOT'
+  | 'CENTROID'
+  | 'LIGHTBURN';
+
+export type InspectionToolId =
+  | 'NONE'
+  | 'VIRTUAL_CALIPER'
+  | 'DIGITAL_MULTIMETER'
+  | 'TORQUE_WRENCH';
+
+export interface InspectionReading {
+  toolId: InspectionToolId;
+  measuredValue: number;
+  unit: string;
+  specLabel: string;
+  inSpec: boolean;
+  probedAtIso: string;
+}
+
+export interface HouseRaisingCertState {
+  solePlateAnchorBoltsTorqued: boolean;
+  floorCassettesSquared: boolean;
+  wallCassettesRaised: boolean;
+  bowtieKeysLocked: boolean;
+  roofCassettesSeated: boolean;
+  diagonalMeasuredDiffMm: number;
+  plumbVerified: boolean;
+  qaSubmittedVerdict: 'PASS' | 'FAIL' | null;
+  qaCorrect: boolean;
+}
+
+export interface TrackBadgeScore {
+  bayId: CertificationBayId;
+  title: string;
+  score: number;
+  criticalFaults: number;
+  passed: boolean;
+}
+
+export type TimedDrillFaultKind = 'H2_LEAK' | 'PEDESTRIAN_LIDAR' | 'VACUUM_DROP';
+
+export interface TimedFaultDrillState {
+  active: boolean;
+  bayId: CertificationBayId | null;
+  faultKind: TimedDrillFaultKind | null;
+  startedAtMs: number;
+  deadlineMs: number;
+  elapsedMs: number;
+  limitMs: number;
+  reactionTimeMs: number | null;
+  outcome: 'IDLE' | 'PENDING' | 'PASSED' | 'TIMED_OUT';
+}
+
+export interface ArmKinematicsState {
+  slewDeg: number;
+  shoulderDeg: number;
+  elbowDeg: number;
+  wristDeg: number;
+  payloadKg: number;
+}
+
+export interface GuidedBuildState {
+  active: boolean;
+  starterId: GuidedStarterChoice | null;
+  stepIndex: number;
+  completedSteps: number[];
+}
+
+export interface GfpIdentitySession {
+  did: string;
+  publicKeyPem: string;
+  privateKeyPem: string;
+  displayName: string;
+  organization: string;
+  chapterName: string | null;
+  kycTier: 'tier0_social' | 'tier1_plaid_bank' | 'tier2_plaid_idv';
+  bankLinked: boolean;
+  sybilDuplicateBlocked: boolean;
+  verifiedHumanHash: string;
+  auth0Sub: string;
+  createdAtIso: string;
+}
+
+export interface GfpVerifiableCredentialRecord {
+  trackId: string;
+  gfpVrTrackId: string;
+  microfactoryTrackId: string;
+  vcId: string;
+  vcJson: string;
+  subjectDid: string;
+  issuerDid: string;
+  issuanceDate: string;
+  expirationDate: string;
+  stageAStatus: 'PASSED';
+  qrPayload: string;
+}
+
+export interface ProctorCheckoffRecord {
+  vcId: string;
+  stageAJwsSha256: string;
+  subjectDid: string;
+  trackId: string;
+  microfactoryTrackId: string;
+  proctorDid: string;
+  proctorName: string;
+  facilityId: string;
+  checkedOffAtIso: string;
+  notes: string;
+  attestationJson: string;
+}
+
+export interface ItemBuildPassportRecord {
+  itemDid: string;
+  assetKind: 'WIKIHOUSE' | 'ROBOT';
+  serialNumber: string;
+  designCode: string;
+  commitmentRoot: string;
+  appraisedValueCents: number;
+  issuedAtIso: string;
+  passportJson: string;
+}
+
+export interface CredentialGateSummary {
+  credentialTier: CredentialTier;
+  certified: boolean;
+  trackId: string;
+  reasons: string[];
+  evaluatedAtIso: string;
+}
 
 export type {
   WorkspaceTab,
@@ -293,7 +444,140 @@ const initialMachining: MachiningCertState = {
   qaCorrect: false,
 };
 
+const initialHouseRaising: HouseRaisingCertState = {
+  solePlateAnchorBoltsTorqued: false,
+  floorCassettesSquared: false,
+  wallCassettesRaised: false,
+  bowtieKeysLocked: false,
+  roofCassettesSeated: false,
+  diagonalMeasuredDiffMm: 2.1,
+  plumbVerified: false,
+  qaSubmittedVerdict: null,
+  qaCorrect: false,
+};
+
+const initialTimedFaultDrill: TimedFaultDrillState = {
+  active: false,
+  bayId: null,
+  faultKind: null,
+  startedAtMs: 0,
+  deadlineMs: 0,
+  elapsedMs: 0,
+  limitMs: 4000,
+  reactionTimeMs: null,
+  outcome: 'IDLE',
+};
+
+const initialArmKinematics: ArmKinematicsState = {
+  slewDeg: 0,
+  shoulderDeg: 35,
+  elbowDeg: -45,
+  wristDeg: 0,
+  payloadKg: 12,
+};
+
+function scoreHouseRaisingFromState(
+  h: HouseRaisingCertState,
+  auditLog: AuditEvent[]
+): TrackBadgeScore {
+  let pts = 0;
+  if (h.solePlateAnchorBoltsTorqued) pts += 15;
+  if (h.floorCassettesSquared) pts += 15;
+  if (h.wallCassettesRaised) pts += 15;
+  if (h.bowtieKeysLocked) pts += 15;
+  if (h.roofCassettesSeated) pts += 15;
+  if (h.plumbVerified && h.diagonalMeasuredDiffMm <= 3.0) pts += 15;
+  if (h.qaCorrect) pts += 10;
+
+  const criticalFaults = auditLog.filter(
+    (e) => e.severity === 'CRITICAL_SAFETY' && e.message.includes('[HOUSE_RAISING]')
+  ).length;
+  const score = Math.min(100, pts);
+  return {
+    bayId: 'HOUSE_RAISING',
+    title: 'WikiHouse Skylark Cassette Raising & Plumb',
+    score,
+    criticalFaults,
+    passed: score >= 85 && criticalFaults === 0 && h.diagonalMeasuredDiffMm <= 3.0,
+  };
+}
+
 export interface AppState {
+  // Sectioned Architecture, Tracks, Master BOM, Audio & Guided Build (Phase 1-3 Foundation)
+  activeSection: SectionId;
+  setActiveSection: (section: SectionId) => void;
+  activeTrackId: CertificationTrackId | string;
+  setActiveTrackId: (trackId: CertificationTrackId | string) => void;
+  bomCurrency: BomCurrency;
+  setBomCurrency: (currency: BomCurrency) => void;
+  bomSourcingTier: BomSourcingTier;
+  setBomSourcingTier: (tier: BomSourcingTier) => void;
+  selectedBomPartId: string | null;
+  highlightedPartIds: string[];
+  selectBomPart: (partId: string | null, linkedPartIds?: string[]) => void;
+  audioMuted: boolean;
+  toggleAudioMuted: () => void;
+  setAudioMuted: (muted: boolean) => void;
+  guidedBuild: GuidedBuildState;
+  startGuidedBuild: (starterId: GuidedStarterChoice) => void;
+  advanceGuidedBuildStep: () => void;
+  setGuidedBuildStep: (idx: number) => void;
+  exitGuidedBuild: () => void;
+  postProcessorId: PostProcessorId;
+  setPostProcessorId: (id: PostProcessorId) => void;
+
+  // Extended Station Selection (supports 8 base bays + HOUSE_RAISING)
+  activeCertificationStation: CertificationBayId;
+  setActiveCertificationStation: (bay: CertificationBayId) => void;
+  openCertificationStationInXrLab: (bay: CertificationBayId) => void;
+
+  // Phase 2: House Raising, Timed Drills, Inspection Tools, Arm Kinematics, Assembly Manual
+  houseRaisingCert: HouseRaisingCertState;
+  toggleHouseRaisingStep: (
+    step:
+      | 'solePlateAnchorBoltsTorqued'
+      | 'floorCassettesSquared'
+      | 'wallCassettesRaised'
+      | 'bowtieKeysLocked'
+      | 'roofCassettesSeated'
+      | 'plumbVerified'
+  ) => void;
+  setHouseRaisingDiagonal: (diffMm: number) => void;
+  submitHouseRaisingQa: (verdict: 'PASS' | 'FAIL') => void;
+  resetHouseRaisingBay: () => void;
+
+  timedFaultDrills: TimedFaultDrillState;
+  startTimedFaultDrill: (
+    bayId: CertificationBayId,
+    faultKind: TimedDrillFaultKind,
+    limitMs?: number
+  ) => void;
+  tickTimedDrill: (dtSec: number) => void;
+  resolveTimedDrillByEStop: () => void;
+  resetTimedDrill: () => void;
+
+  activeInspectionTool: InspectionToolId;
+  inspectionReadings: Record<string, InspectionReading>;
+  setActiveInspectionTool: (tool: InspectionToolId) => void;
+  recordInspectionProbe: (bayId: string, reading: InspectionReading) => void;
+  clearInspectionReadings: () => void;
+
+  armKinematics: ArmKinematicsState;
+  setArmKinematics: (patch: Partial<ArmKinematicsState>) => void;
+  assemblyManualStep: number;
+  setAssemblyManualStep: (step: number) => void;
+
+  // Phase 3: goodfaith-nx Identity, W3C VCs, Proctor Checkoffs & Item Build Passports
+  gfpIdentitySession: GfpIdentitySession | null;
+  setGfpIdentitySession: (session: GfpIdentitySession | null) => void;
+  issuedTrackCredentials: GfpVerifiableCredentialRecord[];
+  issueTrackVerifiableCredential: (record: GfpVerifiableCredentialRecord) => void;
+  proctorCheckoffs: ProctorCheckoffRecord[];
+  recordStageBProctorCheckoff: (record: ProctorCheckoffRecord) => void;
+  issuedItemPassports: ItemBuildPassportRecord[];
+  mintItemBuildPassport: (record: ItemBuildPassportRecord) => void;
+  lastCredentialGateResult: CredentialGateSummary | null;
+
   // Navigation
   activeTab: WorkspaceTab;
   setActiveTab: (tab: WorkspaceTab) => void;
@@ -564,12 +848,17 @@ export interface AppState {
   issuedRobotPassport: IssuedRobotBuildPassport | null;
   getScoreBreakdown: () => ModuleScoreBreakdown;
   getAllBayBadges: () => BayBadgeScore[];
+  getHouseRaisingBadge: () => TrackBadgeScore;
+  getTrackBadges: (trackId?: string) => TrackBadgeScore[];
   getUnifiedWorkflow: () => UnifiedWorkflowState;
   getProjectCircuit: (scope?: ProjectCircuitScope) => ProjectCircuitModel;
   getCertificationStateMachine: (scope?: ProjectCircuitScope) => CertificationStateMachineModel;
   verifyOfflineProof: (jsonText: string) => Promise<AnyCredentialVerificationResult>;
   startTrainingMode: () => void;
-  startProctoredExam: () => void;
+  startProctoredExam: {
+    (): void;
+    (options?: { randomizeTraps?: boolean; seed?: number }): void;
+  };
   completeExamAndIssueCertificate: () => Promise<void>;
 }
 
@@ -584,6 +873,7 @@ function computeWoodScoreFromState(s: AppState): ModuleScoreBreakdown {
   const woodAuditLog = s.auditLog.filter(
     (e) =>
       !e.message.includes('[ZONING]') &&
+      !e.message.includes('[HOUSE_RAISING]') &&
       !e.message.includes('[WELD]') &&
       !e.message.includes('[LASER]') &&
       !e.message.includes('[MACH]') &&
@@ -641,6 +931,371 @@ function recomputeAll(
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
+  // Sectioned Architecture, Tracks, Master BOM, Audio & Guided Build
+  activeSection: 'HOUSES',
+  setActiveSection: (activeSection) => set({ activeSection }),
+  activeTrackId: 'TRACK_WIKIHOUSE_TIMBER_RAISING',
+  setActiveTrackId: (activeTrackId) => set({ activeTrackId }),
+  bomCurrency: 'USD',
+  setBomCurrency: (bomCurrency) => set({ bomCurrency }),
+  bomSourcingTier: 'LOCAL_OPENSOURCE',
+  setBomSourcingTier: (bomSourcingTier) => set({ bomSourcingTier }),
+  selectedBomPartId: null,
+  highlightedPartIds: [],
+  selectBomPart: (partId, linkedPartIds) => {
+    if (!partId) {
+      set({ selectedBomPartId: null, highlightedPartIds: [] });
+      return;
+    }
+    const merged = [partId, ...(linkedPartIds ?? []).filter((id) => id !== partId)];
+    set({ selectedBomPartId: partId, highlightedPartIds: merged });
+  },
+  audioMuted: false,
+  toggleAudioMuted: () => set((s) => ({ audioMuted: !s.audioMuted })),
+  setAudioMuted: (audioMuted) => set({ audioMuted }),
+  guidedBuild: {
+    active: false,
+    starterId: null,
+    stepIndex: 0,
+    completedSteps: [],
+  },
+  startGuidedBuild: (starterId) => {
+    const spec = GUIDED_STARTER_BUILDS[starterId];
+    if (!spec) return;
+    if (starterId === 'WH_MICRO_STUDIO_XXXS') {
+      get().selectWikihouseDesign('WH_MICRO_STUDIO_XXXS');
+    } else if (starterId === 'RBT_BIRCH_DOG') {
+      get().selectRobotDesign('RBT_BIRCH_DOG');
+    } else if (starterId === 'RBT_REBAR_H2_ARM') {
+      get().selectRobotDesign('RBT_REBAR_H2_ARM');
+    }
+    const firstStep = spec.steps[0];
+    set({
+      activeSection: spec.section,
+      activeTrackId: spec.trackId,
+      guidedBuild: {
+        active: true,
+        starterId,
+        stepIndex: 0,
+        completedSteps: [],
+      },
+      activeTab: firstStep?.targetTab ?? 'COMMUNITY',
+      ...(firstStep?.targetBay
+        ? {
+            activeCertificationStation: firstStep.targetBay,
+            ...(firstStep.targetBay !== 'HOUSE_RAISING' ? { activeCertBay: firstStep.targetBay } : {}),
+          }
+        : {}),
+    });
+  },
+  advanceGuidedBuildStep: () => {
+    const s = get();
+    const { starterId, stepIndex, completedSteps } = s.guidedBuild;
+    if (!starterId) return;
+    const steps = GUIDED_STARTER_BUILDS[starterId].steps;
+    const nextCompleted = completedSteps.includes(stepIndex)
+      ? completedSteps
+      : [...completedSteps, stepIndex];
+    const nextIdx = Math.min(steps.length - 1, stepIndex + 1);
+    const targetStep = steps[nextIdx];
+    set({
+      guidedBuild: {
+        active: true,
+        starterId,
+        stepIndex: nextIdx,
+        completedSteps: nextCompleted,
+      },
+      ...(targetStep ? { activeTab: targetStep.targetTab } : {}),
+      ...(targetStep?.targetBay
+        ? {
+            activeCertificationStation: targetStep.targetBay,
+            ...(targetStep.targetBay !== 'HOUSE_RAISING' ? { activeCertBay: targetStep.targetBay } : {}),
+          }
+        : {}),
+    });
+  },
+  setGuidedBuildStep: (idx) => {
+    const s = get();
+    const { starterId } = s.guidedBuild;
+    if (!starterId) return;
+    const steps = GUIDED_STARTER_BUILDS[starterId].steps;
+    const clamped = Math.max(0, Math.min(steps.length - 1, Math.round(idx)));
+    const targetStep = steps[clamped];
+    set({
+      guidedBuild: {
+        ...s.guidedBuild,
+        active: true,
+        stepIndex: clamped,
+      },
+      ...(targetStep ? { activeTab: targetStep.targetTab } : {}),
+      ...(targetStep?.targetBay
+        ? {
+            activeCertificationStation: targetStep.targetBay,
+            ...(targetStep.targetBay !== 'HOUSE_RAISING' ? { activeCertBay: targetStep.targetBay } : {}),
+          }
+        : {}),
+    });
+  },
+  exitGuidedBuild: () =>
+    set((s) => ({
+      guidedBuild: { ...s.guidedBuild, active: false },
+    })),
+  postProcessorId: 'GRBL_LINUXCNC',
+  setPostProcessorId: (postProcessorId) => set({ postProcessorId }),
+
+  activeCertificationStation: 'WOOD_CNC',
+  setActiveCertificationStation: (bay) =>
+    set({
+      activeCertificationStation: bay,
+      ...(bay !== 'HOUSE_RAISING' ? { activeCertBay: bay } : {}),
+    }),
+  openCertificationStationInXrLab: (bay) =>
+    set({
+      activeCertificationStation: bay,
+      ...(bay !== 'HOUSE_RAISING' ? { activeCertBay: bay } : {}),
+      activeTab: 'XR_CNC_LAB',
+    }),
+
+  houseRaisingCert: { ...initialHouseRaising },
+  toggleHouseRaisingStep: (step) =>
+    set((s) => {
+      const h = s.houseRaisingCert;
+      const nextVal = !h[step];
+      if (step === 'plumbVerified' && nextVal && h.diagonalMeasuredDiffMm > 3.0) {
+        return {
+          auditLog: [
+            ...s.auditLog,
+            makeEvent(
+              'M1_SETUP',
+              'CRITICAL_SAFETY',
+              `[HOUSE_RAISING] CRITICAL SAFETY VIOLATION: Attempted plumb sign-off with out-of-square diagonal diff (${h.diagonalMeasuredDiffMm.toFixed(1)} mm > 3.0 mm limit)!`
+            ),
+          ],
+        };
+      }
+      if (nextVal) {
+        playWorkshopCue('RELAY_CLUNK', s.audioMuted);
+      }
+      return {
+        houseRaisingCert: { ...h, [step]: nextVal },
+        auditLog: [
+          ...s.auditLog,
+          makeEvent(
+            'M1_SETUP',
+            nextVal ? 'PASS' : 'INFO',
+            `[HOUSE_RAISING] ${step} ${nextVal ? 'verified' : 'unchecked'}.`
+          ),
+        ],
+      };
+    }),
+  setHouseRaisingDiagonal: (diffMm) =>
+    set((s) => {
+      const clamped = +Math.max(0, Math.min(25, diffMm)).toFixed(1);
+      return {
+        houseRaisingCert: {
+          ...s.houseRaisingCert,
+          diagonalMeasuredDiffMm: clamped,
+          plumbVerified: clamped <= 3.0 ? s.houseRaisingCert.plumbVerified : false,
+        },
+      };
+    }),
+  submitHouseRaisingQa: (verdict) =>
+    set((s) => {
+      const h = s.houseRaisingCert;
+      const qa = evaluateQaVerdictAgainstSample(verdict, h.diagonalMeasuredDiffMm, 0, 3.0);
+      if (qa.correct) {
+        playWorkshopCue('PASS_CHIME', s.audioMuted);
+      }
+      return {
+        houseRaisingCert: { ...h, qaSubmittedVerdict: verdict, qaCorrect: qa.correct },
+        auditLog: [
+          ...s.auditLog,
+          makeEvent(
+            'M3_LIVE_CUT',
+            qa.correct ? 'PASS' : 'CRITICAL_SAFETY',
+            `[HOUSE_RAISING] Diagonal plumb diff ${h.diagonalMeasuredDiffMm.toFixed(1)} mm vs <= 3.0 mm spec — verdict ${verdict} (${qa.correct ? 'CORRECT' : 'INCORRECT'}).`
+          ),
+        ],
+      };
+    }),
+  resetHouseRaisingBay: () =>
+    set((s) => ({
+      houseRaisingCert: { ...initialHouseRaising },
+      auditLog: [
+        ...s.auditLog.filter(
+          (e) => !(e.severity === 'CRITICAL_SAFETY' && e.message.includes('[HOUSE_RAISING]'))
+        ),
+        makeEvent('M1_SETUP', 'INFO', '[HOUSE_RAISING] Reset WikiHouse Skylark Raising Bay for fresh run.'),
+      ],
+    })),
+
+  timedFaultDrills: { ...initialTimedFaultDrill },
+  startTimedFaultDrill: (bayId, faultKind, limitMs = 4000) => {
+    const now = Date.now();
+    playWorkshopCue('H2_ALARM', get().audioMuted);
+    set((s) => ({
+      timedFaultDrills: {
+        active: true,
+        bayId,
+        faultKind,
+        startedAtMs: now,
+        deadlineMs: now + limitMs,
+        elapsedMs: 0,
+        limitMs,
+        reactionTimeMs: null,
+        outcome: 'PENDING',
+      },
+      auditLog: [
+        ...s.auditLog,
+        makeEvent(
+          'M3_LIVE_CUT',
+          'WARNING',
+          `[${bayId}] TIMED DRILL STARTED (${faultKind}): Hit physical E-Stop within ${(limitMs / 1000).toFixed(1)} s!`
+        ),
+      ],
+    }));
+  },
+  tickTimedDrill: (dtSec) => {
+    const s = get();
+    const d = s.timedFaultDrills;
+    if (!d.active || d.outcome !== 'PENDING') return;
+    const nextElapsed = Math.round(d.elapsedMs + Math.max(0, dtSec) * 1000);
+    if (nextElapsed >= d.limitMs) {
+      playWorkshopCue('H2_ALARM', s.audioMuted);
+      const bayTag = d.bayId ?? 'TIMED_DRILL';
+      set({
+        timedFaultDrills: {
+          ...d,
+          active: false,
+          elapsedMs: nextElapsed,
+          outcome: 'TIMED_OUT',
+        },
+        auditLog: [
+          ...s.auditLog,
+          makeEvent(
+            'M3_LIVE_CUT',
+            'CRITICAL_SAFETY',
+            `[${bayTag}] CRITICAL SAFETY VIOLATION: Failed 4-second E-Stop timed fault drill (${nextElapsed} ms >= ${d.limitMs} ms)!`
+          ),
+        ],
+      });
+      return;
+    }
+    set({
+      timedFaultDrills: {
+        ...d,
+        elapsedMs: nextElapsed,
+      },
+    });
+  },
+  resolveTimedDrillByEStop: () => {
+    const s = get();
+    const d = s.timedFaultDrills;
+    if (!d.active || d.outcome !== 'PENDING') return;
+    playWorkshopCue('ESTOP_TRIP', s.audioMuted);
+    if (d.elapsedMs < d.limitMs) {
+      playWorkshopCue('PASS_CHIME', s.audioMuted);
+      set({
+        timedFaultDrills: {
+          ...d,
+          active: false,
+          reactionTimeMs: d.elapsedMs,
+          outcome: 'PASSED',
+        },
+        auditLog: [
+          ...s.auditLog,
+          makeEvent(
+            'M3_LIVE_CUT',
+            'PASS',
+            `[${d.bayId ?? 'TIMED_DRILL'}] Timed E-Stop fault drill PASSED in ${d.elapsedMs} ms (limit < ${d.limitMs} ms).`
+          ),
+        ],
+      });
+    } else {
+      playWorkshopCue('H2_ALARM', s.audioMuted);
+      const bayTag = d.bayId ?? 'TIMED_DRILL';
+      set({
+        timedFaultDrills: {
+          ...d,
+          active: false,
+          outcome: 'TIMED_OUT',
+        },
+        auditLog: [
+          ...s.auditLog,
+          makeEvent(
+            'M3_LIVE_CUT',
+            'CRITICAL_SAFETY',
+            `[${bayTag}] CRITICAL SAFETY VIOLATION: E-Stop pressed at ${d.elapsedMs} ms (>= ${d.limitMs} ms limit)!`
+          ),
+        ],
+      });
+    }
+  },
+  resetTimedDrill: () => set({ timedFaultDrills: { ...initialTimedFaultDrill } }),
+
+  activeInspectionTool: 'NONE',
+  inspectionReadings: {},
+  setActiveInspectionTool: (activeInspectionTool) => set({ activeInspectionTool }),
+  recordInspectionProbe: (bayId, reading) =>
+    set((s) => {
+      playWorkshopCue(reading.inSpec ? 'PASS_CHIME' : 'RELAY_CLUNK', s.audioMuted);
+      return {
+        inspectionReadings: {
+          ...s.inspectionReadings,
+          [bayId]: reading,
+        },
+      };
+    }),
+  clearInspectionReadings: () => set({ inspectionReadings: {} }),
+
+  armKinematics: { ...initialArmKinematics },
+  setArmKinematics: (patch) =>
+    set((s) => ({
+      armKinematics: {
+        slewDeg: Math.max(-180, Math.min(180, patch.slewDeg ?? s.armKinematics.slewDeg)),
+        shoulderDeg: Math.max(0, Math.min(85, patch.shoulderDeg ?? s.armKinematics.shoulderDeg)),
+        elbowDeg: Math.max(-135, Math.min(20, patch.elbowDeg ?? s.armKinematics.elbowDeg)),
+        wristDeg: Math.max(-90, Math.min(90, patch.wristDeg ?? s.armKinematics.wristDeg)),
+        payloadKg: Math.max(0, Math.min(35, patch.payloadKg ?? s.armKinematics.payloadKg)),
+      },
+    })),
+  assemblyManualStep: 0,
+  setAssemblyManualStep: (step) => {
+    const clamped = Math.max(0, Math.min(6, Math.round(step)));
+    set({
+      assemblyManualStep: clamped,
+      robotExplodedFactor: +(clamped / 6).toFixed(3),
+    });
+  },
+
+  gfpIdentitySession: null,
+  setGfpIdentitySession: (gfpIdentitySession) => set({ gfpIdentitySession }),
+  issuedTrackCredentials: [],
+  issueTrackVerifiableCredential: (record) =>
+    set((s) => ({
+      issuedTrackCredentials: [
+        ...s.issuedTrackCredentials.filter((r) => r.trackId !== record.trackId),
+        record,
+      ],
+    })),
+  proctorCheckoffs: [],
+  recordStageBProctorCheckoff: (record) =>
+    set((s) => ({
+      proctorCheckoffs: [
+        ...s.proctorCheckoffs.filter((r) => r.vcId !== record.vcId),
+        record,
+      ],
+    })),
+  issuedItemPassports: [],
+  mintItemBuildPassport: (record) =>
+    set((s) => ({
+      issuedItemPassports: [
+        ...s.issuedItemPassports.filter((r) => r.itemDid !== record.itemDid),
+        record,
+      ],
+    })),
+  lastCredentialGateResult: null,
+
   activeTab: 'COMMUNITY',
   setActiveTab: (tab) => set({ activeTab: tab }),
   activeDiagramId: 'CHASSIS_REBAR_TRUSS',
@@ -980,8 +1635,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     const max = Math.max(0, get().fabrication.laser.sheets.length - 1);
     set({ activeLaserSheetIndex: Math.max(0, Math.min(idx, max)) });
   },
-  setActiveCertBay: (activeCertBay) => set({ activeCertBay }),
-  openBayInXrLab: (bay) => set({ activeCertBay: bay, activeTab: 'XR_CNC_LAB' }),
+  setActiveCertBay: (activeCertBay) =>
+    set({ activeCertBay, activeCertificationStation: activeCertBay }),
+  openBayInXrLab: (bay) =>
+    set({ activeCertBay: bay, activeCertificationStation: bay, activeTab: 'XR_CNC_LAB' }),
 
   selectPreset: (presetId) => {
     const found = COMMUNITY_PRESETS.find((p) => p.id === presetId);
@@ -1245,15 +1902,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     })),
 
   toggleVacuumPump: () =>
-    set((s) => ({
-      vacuumPumpOn: !s.vacuumPumpOn,
-      auditLog: [...s.auditLog, makeEvent('M1_SETUP', 'INFO', !s.vacuumPumpOn ? 'Started industrial vacuum bed pump.' : 'Stopped vacuum pump.')],
-    })),
+    set((s) => {
+      playWorkshopCue('VACUUM_SEAL', s.audioMuted);
+      return {
+        vacuumPumpOn: !s.vacuumPumpOn,
+        auditLog: [...s.auditLog, makeEvent('M1_SETUP', 'INFO', !s.vacuumPumpOn ? 'Started industrial vacuum bed pump.' : 'Stopped vacuum pump.')],
+      };
+    }),
 
   toggleVacuumZone: (zoneIdx) =>
     set((s) => {
       const nextZones = [...s.vacuumZones] as [boolean, boolean, boolean, boolean];
       nextZones[zoneIdx] = !nextZones[zoneIdx];
+      playWorkshopCue('VACUUM_SEAL', s.audioMuted);
       return {
         vacuumZones: nextZones,
         auditLog: [...s.auditLog, makeEvent('M1_SETUP', 'INFO', `Vacuum Zone ${zoneIdx + 1} valve ${nextZones[zoneIdx] ? 'OPENED' : 'CLOSED'}.`)],
@@ -1277,6 +1938,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   torqueCollet: () =>
     set((s) => {
       if (s.installedBit === 'NONE') return s;
+      playWorkshopCue('RELAY_CLUNK', s.audioMuted);
       return {
         colletTorqued: true,
         auditLog: [...s.auditLog, makeEvent('M1_SETUP', 'PASS', 'ER32 collet nut seated and torqued.')],
@@ -1290,6 +1952,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           auditLog: [...s.auditLog, makeEvent('M1_SETUP', 'WARNING', 'Release E-STOP before running G28 Home.')],
         };
       }
+      playWorkshopCue('RELAY_CLUNK', s.audioMuted);
       return {
         machineHomed: true,
         gantryPosMm: [0, 0, 120],
@@ -1314,6 +1977,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   toggleEStop: () =>
     set((s) => {
       const nextLatched = !s.eStopLatched;
+      if (nextLatched) {
+        playWorkshopCue('ESTOP_TRIP', s.audioMuted);
+      } else {
+        playWorkshopCue('RELAY_CLUNK', s.audioMuted);
+      }
       const handledVacFault =
         nextLatched && s.vacuumLeakFaultActive && s.spindleRunning
           ? true
@@ -1462,6 +2130,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   sealVacuumLeak: () =>
     set((s) => {
       if (!s.vacuumLeakFaultActive) return s;
+      playWorkshopCue('VACUUM_SEAL', s.audioMuted);
       return {
         vacuumLeakFaultActive: false,
         auditLog: [...s.auditLog, makeEvent('M3_LIVE_CUT', 'PASS', 'Vacuum leak sealed — suction restored <= -0.80 bar.')],
@@ -1540,12 +2209,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       const evalRes = evaluateCaliperMeasurement(s.caliperSampleMm);
       const expected: 'PASS' | 'FAIL' = evalRes.inTolerance ? 'PASS' : 'FAIL';
       const correct = verdict === expected;
+      if (correct) playWorkshopCue('PASS_CHIME', s.audioMuted);
       return {
         caliperSubmittedVerdict: verdict,
         caliperQaSubmittedCorrectly: correct,
         auditLog: [
           ...s.auditLog,
-          makeEvent('M3_LIVE_CUT', correct ? 'PASS' : 'WARNING', correct ? `Caliper QA verified (${evalRes.measuredMm} mm -> ${verdict}).` : `Caliper QA mismatch (expected ${expected}).`),
+          makeEvent('M3_LIVE_CUT', correct ? 'PASS' : 'CRITICAL_SAFETY', correct ? `Caliper QA verified (${evalRes.measuredMm} mm -> ${verdict}).` : `CRITICAL SAFETY VIOLATION: Caliper QA mismatch (measured ${evalRes.measuredMm} mm, expected ${expected}).`),
         ],
       };
     }),
@@ -1696,14 +2366,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   submitWeldQa: (verdict) =>
     set((s) => {
       const w = s.weldingCert;
-      const inSpec = Math.abs(w.filletGaugeMm - 6.0) <= 0.5;
-      const expected: 'PASS' | 'FAIL' = inSpec ? 'PASS' : 'FAIL';
-      const correct = verdict === expected;
+      const qa = evaluateQaVerdictAgainstSample(verdict, w.filletGaugeMm, 5.5, 6.5);
+      if (qa.correct) playWorkshopCue('PASS_CHIME', s.audioMuted);
       return {
-        weldingCert: { ...w, qaSubmittedVerdict: verdict, qaCorrect: correct },
+        weldingCert: { ...w, qaSubmittedVerdict: verdict, qaCorrect: qa.correct },
         auditLog: [
           ...s.auditLog,
-          makeEvent('M3_LIVE_CUT', correct ? 'PASS' : 'WARNING', `[WELD] Fillet gauge ${w.filletGaugeMm} mm vs 6.0 ±0.5 mm — verdict ${verdict} (${correct ? 'CORRECT' : 'INCORRECT'}).`),
+          makeEvent('M3_LIVE_CUT', qa.correct ? 'PASS' : 'CRITICAL_SAFETY', `[WELD] Fillet gauge ${w.filletGaugeMm} mm vs 6.0 ±0.5 mm — verdict ${verdict} (${qa.correct ? 'CORRECT' : 'INCORRECT'}).`),
         ],
       };
     }),
@@ -1749,6 +2418,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => {
       const l = s.laserCert;
       const nextLatched = !l.eStopLatched;
+      playWorkshopCue(nextLatched ? 'ESTOP_TRIP' : 'RELAY_CLUNK', s.audioMuted);
       const handledFlare = nextLatched && l.flareFaultActive && l.laserRunning ? true : l.flareFaultHandled;
       return {
         laserCert: {
@@ -1833,14 +2503,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   submitLaserQa: (verdict) =>
     set((s) => {
       const l = s.laserCert;
-      const inSpec = Math.abs(l.kerfMeasuredMm - 0.18) <= 0.05;
-      const expected: 'PASS' | 'FAIL' = inSpec ? 'PASS' : 'FAIL';
-      const correct = verdict === expected;
+      const qa = evaluateQaVerdictAgainstSample(verdict, l.kerfMeasuredMm, 0.13, 0.23);
+      if (qa.correct) playWorkshopCue('PASS_CHIME', s.audioMuted);
       return {
-        laserCert: { ...l, qaSubmittedVerdict: verdict, qaCorrect: correct },
+        laserCert: { ...l, qaSubmittedVerdict: verdict, qaCorrect: qa.correct },
         auditLog: [
           ...s.auditLog,
-          makeEvent('M3_LIVE_CUT', correct ? 'PASS' : 'WARNING', `[LASER] Kerf ${l.kerfMeasuredMm} mm vs 0.18 ±0.05 mm — verdict ${verdict} (${correct ? 'CORRECT' : 'INCORRECT'}).`),
+          makeEvent('M3_LIVE_CUT', qa.correct ? 'PASS' : 'CRITICAL_SAFETY', `[LASER] Kerf ${l.kerfMeasuredMm} mm vs 0.18 ±0.05 mm — verdict ${verdict} (${qa.correct ? 'CORRECT' : 'INCORRECT'}).`),
         ],
       };
     }),
@@ -1987,14 +2656,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   submitMachiningQa: (verdict) =>
     set((s) => {
       const m = s.machiningCert;
-      const inSpec = Math.abs(m.micrometerMm - 20.0) <= 0.05;
-      const expected: 'PASS' | 'FAIL' = inSpec ? 'PASS' : 'FAIL';
-      const correct = verdict === expected;
+      const qa = evaluateQaVerdictAgainstSample(verdict, m.micrometerMm, 19.95, 20.05);
+      if (qa.correct) playWorkshopCue('PASS_CHIME', s.audioMuted);
       return {
-        machiningCert: { ...m, qaSubmittedVerdict: verdict, qaCorrect: correct },
+        machiningCert: { ...m, qaSubmittedVerdict: verdict, qaCorrect: qa.correct },
         auditLog: [
           ...s.auditLog,
-          makeEvent('M3_LIVE_CUT', correct ? 'PASS' : 'WARNING', `[MACH] Micrometer ${m.micrometerMm} mm vs 20.00 ±0.05 mm — verdict ${verdict} (${correct ? 'CORRECT' : 'INCORRECT'}).`),
+          makeEvent('M3_LIVE_CUT', qa.correct ? 'PASS' : 'CRITICAL_SAFETY', `[MACH] Micrometer ${m.micrometerMm} mm vs 20.00 ±0.05 mm — verdict ${verdict} (${qa.correct ? 'CORRECT' : 'INCORRECT'}).`),
         ],
       };
     }),
@@ -2064,6 +2732,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ],
         };
       }
+      playWorkshopCue('RELAY_CLUNK', s.audioMuted);
       return {
         robotAssemblyCert: { ...a, hubTorqueNm: 28, torqueAuditPassed: true },
         auditLog: [
@@ -2114,6 +2783,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ],
         };
       }
+      playWorkshopCue('RELAY_CLUNK', s.audioMuted);
       return {
         robotAssemblyCert: { ...a, smokeTestPassed: true },
         auditLog: [
@@ -2126,17 +2796,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   submitRobotAsmQa: (verdict) =>
     set((s) => {
       const a = s.robotAssemblyCert;
-      const inSpec = a.insulationResistanceMOhm >= 10.0;
-      const expected: 'PASS' | 'FAIL' = inSpec ? 'PASS' : 'FAIL';
-      const correct = verdict === expected;
+      const qa = evaluateQaVerdictAgainstSample(
+        verdict,
+        a.insulationResistanceMOhm,
+        10.0,
+        Number.POSITIVE_INFINITY
+      );
+      if (qa.correct) playWorkshopCue('PASS_CHIME', s.audioMuted);
       return {
-        robotAssemblyCert: { ...a, qaSubmittedVerdict: verdict, qaCorrect: correct },
+        robotAssemblyCert: { ...a, qaSubmittedVerdict: verdict, qaCorrect: qa.correct },
         auditLog: [
           ...s.auditLog,
           makeEvent(
             'M3_LIVE_CUT',
-            correct ? 'PASS' : 'WARNING',
-            `[ROBOT_ASM] Megohmmeter ${a.insulationResistanceMOhm.toFixed(1)} MΩ vs >= 10.0 MΩ spec — verdict ${verdict} (${correct ? 'CORRECT — caught pinched wire!' : 'INCORRECT'}).`
+            qa.correct ? 'PASS' : 'CRITICAL_SAFETY',
+            `[ROBOT_ASM] Megohmmeter ${a.insulationResistanceMOhm.toFixed(1)} MΩ vs >= 10.0 MΩ spec — verdict ${verdict} (${qa.correct ? 'CORRECT — caught pinched wire!' : 'INCORRECT'}).`
           ),
         ],
       };
@@ -2172,6 +2846,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => {
       const t = s.robotTestingCert;
       const nextLatch = !t.eStopLatched;
+      playWorkshopCue(nextLatch ? 'ESTOP_TRIP' : 'RELAY_CLUNK', s.audioMuted);
       return {
         robotTestingCert: {
           ...t,
@@ -2386,17 +3061,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   submitRobotTestQa: (verdict) =>
     set((s) => {
       const t = s.robotTestingCert;
-      const inSpec = t.measuredStopDistanceM <= 0.50;
-      const expected: 'PASS' | 'FAIL' = inSpec ? 'PASS' : 'FAIL';
-      const correct = verdict === expected;
+      const qa = evaluateQaVerdictAgainstSample(verdict, t.measuredStopDistanceM, 0, 0.50);
+      if (qa.correct) playWorkshopCue('PASS_CHIME', s.audioMuted);
       return {
-        robotTestingCert: { ...t, qaSubmittedVerdict: verdict, qaCorrect: correct },
+        robotTestingCert: { ...t, qaSubmittedVerdict: verdict, qaCorrect: qa.correct },
         auditLog: [
           ...s.auditLog,
           makeEvent(
             'M3_LIVE_CUT',
-            correct ? 'PASS' : 'WARNING',
-            `[ROBOT_TEST] Stopping distance ${t.measuredStopDistanceM.toFixed(2)} m vs <= 0.50 m spec — verdict ${verdict} (${correct ? 'CORRECT' : 'INCORRECT'}).`
+            qa.correct ? 'PASS' : 'CRITICAL_SAFETY',
+            `[ROBOT_TEST] Stopping distance ${t.measuredStopDistanceM.toFixed(2)} m vs <= 0.50 m spec — verdict ${verdict} (${qa.correct ? 'CORRECT' : 'INCORRECT'}).`
           ),
         ],
       };
@@ -2576,6 +3250,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => {
       const r = s.rebarH2ArmCert;
       if (fault === 'H2_LEAK') {
+        playWorkshopCue('H2_ALARM', s.audioMuted);
         return {
           rebarH2ArmCert: {
             ...r,
@@ -2595,6 +3270,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         };
       }
       if (fault === 'STACK_OVERTEMP') {
+        playWorkshopCue('H2_ALARM', s.audioMuted);
         return {
           rebarH2ArmCert: {
             ...r,
@@ -2613,6 +3289,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ],
         };
       }
+      playWorkshopCue('ESTOP_TRIP', s.audioMuted);
       return {
         rebarH2ArmCert: {
           ...r,
@@ -2705,13 +3382,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         !r.eStopFaultInjected;
       const expected: 'PASS' | 'FAIL' = readyToPass ? 'PASS' : 'FAIL';
       const correct = verdict === expected;
+      if (correct) playWorkshopCue('PASS_CHIME', s.audioMuted);
       return {
         rebarH2ArmCert: { ...r, qaSubmittedVerdict: verdict, qaCorrect: correct },
         auditLog: [
           ...s.auditLog,
           makeEvent(
             'M3_LIVE_CUT',
-            correct ? 'PASS' : 'WARNING',
+            correct ? 'PASS' : 'CRITICAL_SAFETY',
             `[REBAR_H2] Final QA submitted ${verdict} (expected ${expected}) — ${correct ? 'VERIFIED' : 'INCOMPLETE OR UNSAFE CONFIGURATION'}.`
           ),
         ],
@@ -2766,6 +3444,29 @@ export const useAppStore = create<AppState>((set, get) => ({
       scoreRobotTestingBay(s.robotTestingCert, s.auditLog),
       scoreRebarH2ArmBay(s.rebarH2ArmCert, s.auditLog),
     ];
+  },
+
+  getHouseRaisingBadge: () => {
+    const s = get();
+    return scoreHouseRaisingFromState(s.houseRaisingCert, s.auditLog);
+  },
+
+  getTrackBadges: (trackId) => {
+    const s = get();
+    const resolvedTrackId = trackId ?? s.activeTrackId;
+    const robotDesign = ROBOT_DESIGNS.find((d) => d.id === s.activeRobotDesignId);
+    const requiredBays = getTrackRequiredBays(resolvedTrackId, robotDesign);
+    const allBase = s.getAllBayBadges();
+    const raising = s.getHouseRaisingBadge();
+    const map = new Map<CertificationBayId, TrackBadgeScore>();
+    for (const b of allBase) map.set(b.bayId, b);
+    map.set(raising.bayId, raising);
+    if (requiredBays.length === 0) {
+      return [...allBase, raising];
+    }
+    return requiredBays
+      .map((bayId) => map.get(bayId))
+      .filter((entry): entry is TrackBadgeScore => Boolean(entry));
   },
 
   getUnifiedWorkflow: () => {
@@ -2843,9 +3544,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       auditLog: [makeEvent('M1_SETUP', 'INFO', 'Switched to Guided Training Mode.')],
     }),
 
-  startProctoredExam: () => {
+  startProctoredExam: (options?: { randomizeTraps?: boolean; seed?: number }) => {
+    const randomizeTraps =
+      typeof options === 'object' && options !== null && 'randomizeTraps' in options
+        ? Boolean(options.randomizeTraps)
+        : false;
+    const seed =
+      typeof options === 'object' && options !== null && 'seed' in options && typeof options.seed === 'number'
+        ? options.seed
+        : undefined;
+    const randomized = randomizeTraps ? generateRandomizedExamSamples(seed) : null;
     const samples = [18.64, 17.86, 18.22];
-    const sample = samples[Math.floor(Math.random() * samples.length)];
+    const defaultCaliper = samples[Math.floor(Math.random() * samples.length)];
+    const sample = randomized ? randomized.caliperSampleMm : defaultCaliper;
     set({
       certMode: 'EXAM',
       activeModule: 'M1_SETUP',
@@ -2882,13 +3593,29 @@ export const useAppStore = create<AppState>((set, get) => ({
       examModeCompleted: false,
       issuedCertificate: null,
       issuedMasterCredential: null,
+      lastCredentialGateResult: null,
       hasExportedShopPacket: false,
+      timedFaultDrills: { ...initialTimedFaultDrill },
+      inspectionReadings: {},
       zoningCert: { ...initialZoning },
-      weldingCert: { ...initialWelding },
-      laserCert: { ...initialLaser },
-      machiningCert: { ...initialMachining },
-      robotAssemblyCert: { ...initialRobotAssembly },
-      robotTestingCert: { ...initialRobotTesting },
+      weldingCert: randomized
+        ? { ...initialWelding, filletGaugeMm: randomized.weldFilletSampleMm }
+        : { ...initialWelding },
+      laserCert: randomized
+        ? { ...initialLaser, kerfMeasuredMm: randomized.laserKerfSampleMm }
+        : { ...initialLaser },
+      machiningCert: randomized
+        ? { ...initialMachining, micrometerMm: randomized.machiningBoreSampleMm }
+        : { ...initialMachining },
+      robotAssemblyCert: randomized
+        ? { ...initialRobotAssembly, insulationResistanceMOhm: randomized.assemblyInsulationMOhm }
+        : { ...initialRobotAssembly },
+      robotTestingCert: randomized
+        ? { ...initialRobotTesting, measuredStopDistanceM: randomized.testStopDistanceM }
+        : { ...initialRobotTesting },
+      houseRaisingCert: randomized
+        ? { ...initialHouseRaising, diagonalMeasuredDiffMm: randomized.houseRaisingDiagonalDiffMm }
+        : { ...initialHouseRaising },
       rebarH2ArmCert: {
         ...INITIAL_REBAR_H2_CERT_STATE,
         powertrainMode:
@@ -2897,19 +3624,44 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
       issuedRobotPassport: null,
       auditLog: [
-        makeEvent('M4_EXAM', 'INFO', 'PROCTORED EXAM STARTED: Complete all 8 bay certifications with >= 85% and 0 critical safety faults.'),
+        makeEvent(
+          'M4_EXAM',
+          'INFO',
+          `PROCTORED EXAM STARTED${randomizeTraps ? ' (RANDOMIZED QA SAMPLES)' : ''}: Complete required bay certifications with >= 85% and 0 critical safety faults.`
+        ),
       ],
     });
   },
 
   completeExamAndIssueCertificate: async () => {
+    const preState = get();
+    const isExamMode = preState.certMode === 'EXAM';
     set((s) => ({
-      examModeCompleted: true,
-      auditLog: [...s.auditLog, makeEvent('M4_EXAM', 'INFO', 'Signed Wood CNC, 8-Bay Master Credentials & SHA-256 Robot Build Passport.')],
+      examModeCompleted: isExamMode,
+      auditLog: [
+        ...s.auditLog,
+        makeEvent(
+          'M4_EXAM',
+          isExamMode ? 'INFO' : 'WARNING',
+          isExamMode
+            ? 'Evaluated Proctored Exam gating & signed credential snapshots.'
+            : 'Generated PRACTICE ONLY Training snapshot (switch to Proctored Exam Mode to certify).'
+        ),
+      ],
     }));
     const s = get();
     const scores = computeWoodScoreFromState(s);
     const activeSheet = s.cutList.sheets[s.activeSheetIndex];
+    const robotDesign = ROBOT_DESIGNS.find((d) => d.id === s.activeRobotDesignId);
+    const trackBadges = s.getTrackBadges(s.activeTrackId);
+    const gate = evaluateProctoredGate({
+      certMode: s.certMode,
+      trackId: s.activeTrackId,
+      bayScores: trackBadges,
+      timedDrillPassed: s.timedFaultDrills.outcome === 'TIMED_OUT' ? false : undefined,
+      robotDesign,
+    });
+
     const cert = await issueVerifiableCertificate({
       operatorName: s.operatorName,
       organization: s.organization,
@@ -2918,6 +3670,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeSheetCode: activeSheet?.sheetCode ?? 'SH-001',
       scores,
       auditLog: s.auditLog,
+      credentialTier: gate.credentialTier,
     });
     const badges = s.getAllBayBadges();
     const master = await issueMasterMakerspaceCredential({
@@ -2926,7 +3679,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       facilityName: s.facilityConfig.facilityName,
       badges,
     });
-    const robotDesign = ROBOT_DESIGNS.find((d) => d.id === s.activeRobotDesignId);
     const passport = await issueRobotBuildPassport({
       operatorName: s.operatorName,
       organization: s.organization,
@@ -2940,10 +3692,22 @@ export const useAppStore = create<AppState>((set, get) => ({
       rebarGrade: s.rebarH2ArmCert.rebarGradeSelected,
       bayVentilation: s.rebarH2ArmCert.fuelCellBayVentilation,
     });
+
+    if (gate.certified) {
+      playWorkshopCue('PASS_CHIME', s.audioMuted);
+    }
+
     set({
       issuedCertificate: cert,
       issuedMasterCredential: master,
       issuedRobotPassport: passport,
+      lastCredentialGateResult: {
+        credentialTier: gate.credentialTier,
+        certified: gate.certified,
+        trackId: gate.trackId,
+        reasons: gate.reasons,
+        evaluatedAtIso: new Date().toISOString(),
+      },
       activeTab: 'CERTIFICATE',
     });
   },
