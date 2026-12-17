@@ -300,6 +300,7 @@ export interface AppState {
   activeDiagramId: OperationalDiagramId;
   setActiveDiagramId: (id: OperationalDiagramId) => void;
   activeCircuitScope: ProjectCircuitScope;
+  circuitScopePinnedByUser: boolean;
   setActiveCircuitScope: (scope: ProjectCircuitScope) => void;
   circuitViewMode: CircuitViewMode;
   setCircuitViewMode: (mode: CircuitViewMode) => void;
@@ -645,7 +646,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeDiagramId: 'CHASSIS_REBAR_TRUSS',
   setActiveDiagramId: (id) => set({ activeDiagramId: id }),
   activeCircuitScope: 'COMBINED',
-  setActiveCircuitScope: (scope) => set({ activeCircuitScope: scope }),
+  circuitScopePinnedByUser: false,
+  setActiveCircuitScope: (scope) => set({ activeCircuitScope: scope, circuitScopePinnedByUser: true }),
   circuitViewMode: 'CIRCUIT',
   setCircuitViewMode: (mode) => set({ circuitViewMode: mode }),
   showCircuitOverlay: false,

@@ -278,8 +278,8 @@ export function CertificationHUD() {
     <div className="flex h-full w-[420px] shrink-0 flex-col border-l border-slate-800 bg-slate-950/95">
       {/* WebXR Launch & Camera Anchor Bar */}
       <div className="border-b border-slate-800 p-3.5">
-        <div className="mb-2.5 flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => launchXr('vr')}

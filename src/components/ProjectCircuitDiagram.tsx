@@ -26,6 +26,8 @@ import {
   type ProjectCircuitScope,
 } from '../domain/workflow/projectCircuit';
 import { triggerBrowserDownload } from '../domain/exporters/csvJsonExporter';
+import { ROBOT_DESIGNS } from '../domain/robotics/robotCatalog';
+import { WIKIHOUSE_DESIGNS } from '../domain/skylark/presets';
 import { useAppStore } from '../state/useAppStore';
 
 function nodeStroke(status: CircuitNodeStatus): string {
@@ -378,30 +380,32 @@ function InteractiveStateMachineSvg({
         let ly = (from.y + to.y) / 2 - 12;
 
         if (tr.id === 'T4_5') {
-          d = `M ${from.x} ${from.y + 40} C ${from.x} 265, ${to.x + 25} 255, ${to.x + 20} ${to.y - 42}`;
-          lx = 774;
-          ly = 248;
+          d = `M ${from.x + 16} ${from.y + 36} Q 848 256 ${to.x + 48} ${to.y - 38}`;
+          lx = 816;
+          ly = 258;
         } else if (tr.id === 'T5_6') {
-          d = `M ${from.x - 86} ${from.y} L ${to.x + 92} ${to.y}`;
-          lx = 440;
-          ly = 398;
+          d = `M ${from.x - 82} ${from.y} L ${to.x + 86} ${to.y}`;
+          lx = 470;
+          ly = 374;
         } else if (tr.id === 'T2_FAULT') {
-          d = `M ${from.x - 16} ${from.y + 40} Q 520 250 ${to.x + 30} ${to.y - 42}`;
-          lx = 548;
-          ly = 238;
+          d = `M ${from.x - 8} ${from.y + 36} Q 545 198 ${to.x + 44} ${to.y - 36}`;
+          lx = 556;
+          ly = 198;
         } else if (tr.id === 'T4_FAULT') {
-          d = `M ${from.x - 56} ${from.y + 40} Q 625 256 ${to.x + 76} ${to.y - 34}`;
-          lx = 640;
-          ly = 266;
+          d = `M ${from.x - 46} ${from.y + 36} Q 668 212 ${to.x + 84} ${to.y - 12}`;
+          lx = 668;
+          ly = 212;
         } else if (tr.id === 'T_FAULT_RECOVER') {
-          d = `M ${from.x - 42} ${from.y - 42} Q 425 235 ${to.x - 55} ${to.y + 42}`;
-          lx = 398;
-          ly = 242;
+          d = `M ${from.x - 24} ${from.y - 36} Q 430 194 ${to.x - 58} ${to.y + 38}`;
+          lx = 420;
+          ly = 194;
         } else {
-          d = `M ${from.x + 88} ${from.y} L ${to.x - 92} ${to.y}`;
+          d = `M ${from.x + 82} ${from.y} L ${to.x - 86} ${to.y}`;
           lx = (from.x + to.x) / 2;
-          ly = from.y - 14;
+          ly = 80;
         }
+
+        const isTopLinear = tr.id === 'T0_1' || tr.id === 'T1_2' || tr.id === 'T2_4';
 
         return (
           <g key={tr.id}>
@@ -413,6 +417,9 @@ function InteractiveStateMachineSvg({
               strokeDasharray={tr.status === 'TRAVERSED' ? undefined : '6 4'}
               markerEnd={marker}
             />
+            {isTopLinear && (
+              <line x1={lx} y1={ly + 10} x2={lx} y2={from.y - 4} stroke={color} strokeWidth="1" opacity="0.65" />
+            )}
             <rect
               x={lx - 54}
               y={ly - 10}
@@ -422,7 +429,7 @@ function InteractiveStateMachineSvg({
               fill="#020617"
               stroke={color}
               strokeWidth="0.9"
-              opacity="0.94"
+              opacity="0.96"
             />
             <text
               x={lx}
@@ -442,8 +449,8 @@ function InteractiveStateMachineSvg({
       {fsm.nodes.map((n) => {
         const border = fsmNodeStroke(n.status);
         const fill = fsmNodeFill(n.status);
-        const w = 172;
-        const h = 76;
+        const w = 160;
+        const h = 68;
         return (
           <g
             key={n.id}
@@ -528,14 +535,18 @@ export function ProjectCircuitPanel({ compact = false, onClose }: ProjectCircuit
   const getCertificationStateMachine = useAppStore((s) => s.getCertificationStateMachine);
   const openBayInXrLab = useAppStore((s) => s.openBayInXrLab);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const activeWikihouseDesignId = useAppStore((s) => s.activeWikihouseDesignId);
+  const selectWikihouseDesign = useAppStore((s) => s.selectWikihouseDesign);
+  const activeRobotDesignId = useAppStore((s) => s.activeRobotDesignId);
+  const selectRobotDesign = useAppStore((s) => s.selectRobotDesign);
+  const rebarH2PowertrainMode = useAppStore((s) => s.rebarH2ArmCert.powertrainMode);
+  const setRebarH2PowertrainMode = useAppStore((s) => s.setRebarH2PowertrainMode);
 
   // Reactive subscriptions so diagrams refresh live on every check, trap, or credential event
   useAppStore((s) => s.auditLog.length);
   useAppStore((s) => s.stockChecklist);
   useAppStore((s) => s.rebarH2ArmCert);
   useAppStore((s) => s.hasExportedShopPacket);
-  useAppStore((s) => s.activeWikihouseDesignId);
-  useAppStore((s) => s.activeRobotDesignId);
   useAppStore((s) => s.issuedCertificate);
   useAppStore((s) => s.issuedMasterCredential);
   useAppStore((s) => s.issuedRobotPassport);
@@ -612,10 +623,10 @@ export function ProjectCircuitPanel({ compact = false, onClose }: ProjectCircuit
             <button
               type="button"
               onClick={() => setCircuitViewMode('CIRCUIT')}
-              className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
+              className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-bold transition ${
                 circuitViewMode === 'CIRCUIT'
-                  ? 'bg-cyan-500 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-cyan-400 text-slate-950'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
             >
               <Activity className="h-3.5 w-3.5" />
@@ -624,10 +635,10 @@ export function ProjectCircuitPanel({ compact = false, onClose }: ProjectCircuit
             <button
               type="button"
               onClick={() => setCircuitViewMode('STATE_MACHINE')}
-              className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
+              className={`flex items-center gap-1 rounded-md px-2.5 py-1 font-bold transition ${
                 circuitViewMode === 'STATE_MACHINE'
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
               }`}
             >
               <GitBranch className="h-3.5 w-3.5" />
@@ -705,6 +716,77 @@ export function ProjectCircuitPanel({ compact = false, onClose }: ProjectCircuit
             </button>
           );
         })}
+      </div>
+
+      {/* Inline Per-House & Per-Robot Build Selector (Live Desktop + VR Sync) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 font-mono text-[10px] text-amber-300">
+            <span>HOUSE:</span>
+            <select
+              aria-label="Select WikiHouse Design"
+              value={activeWikihouseDesignId}
+              onChange={(e) => selectWikihouseDesign(e.target.value as typeof activeWikihouseDesignId)}
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100 focus:border-amber-400 focus:outline-none"
+            >
+              {WIKIHOUSE_DESIGNS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.code} — {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex items-center gap-1.5 font-mono text-[10px] text-cyan-300">
+            <span>ROBOT:</span>
+            <select
+              aria-label="Select Modular Robot Design"
+              value={activeRobotDesignId}
+              onChange={(e) => selectRobotDesign(e.target.value as typeof activeRobotDesignId)}
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100 focus:border-cyan-400 focus:outline-none"
+            >
+              {ROBOT_DESIGNS.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.code} — {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {activeRobotDesignId === 'RBT_REBAR_H2_ARM' && (
+            <div className="inline-flex rounded border border-slate-700 bg-slate-950 p-0.5 font-mono text-[10px]">
+              <button
+                type="button"
+                onClick={() => setRebarH2PowertrainMode('BATTERY_ONLY')}
+                className={`rounded px-2 py-0.5 font-bold ${
+                  rebarH2PowertrainMode === 'BATTERY_ONLY'
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Battery ($3,200)
+              </button>
+              <button
+                type="button"
+                onClick={() => setRebarH2PowertrainMode('H2_HYBRID')}
+                className={`rounded px-2 py-0.5 font-bold ${
+                  rebarH2PowertrainMode === 'H2_HYBRID'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                H2-Hybrid ($8,780)
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 font-mono text-[10px] text-slate-400">
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Verified</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Active/Next</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-500" /> Safety Trap</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-slate-500" /> Queued</span>
+        </div>
       </div>
 
       {/* Fault Lockout Alert Banner when in S3_SAFETY_LOCKOUT */}

@@ -24,6 +24,7 @@ import { useAppStore } from '../state/useAppStore';
 type DocSectionId =
   | 'ALL'
   | 'PIPELINE'
+  | 'CIRCUIT_FSM'
   | 'CERT_BAYS'
   | 'DESIGNS'
   | 'REBAR_H2'
@@ -39,6 +40,9 @@ export function DocumentationView() {
   const selectWikihouseDesign = useAppStore((s) => s.selectWikihouseDesign);
   const selectRobotDesign = useAppStore((s) => s.selectRobotDesign);
   const openBayInXrLab = useAppStore((s) => s.openBayInXrLab);
+  const setActiveCircuitScope = useAppStore((s) => s.setActiveCircuitScope);
+  const setCircuitViewMode = useAppStore((s) => s.setCircuitViewMode);
+  const setShowCircuitOverlay = useAppStore((s) => s.setShowCircuitOverlay);
 
   const workflow = getUnifiedWorkflow();
   const batteryBom = useMemo(() => getRebarH2BomSummary('BATTERY_ONLY'), []);
@@ -107,10 +111,11 @@ export function DocumentationView() {
           [
             { id: 'ALL', label: 'All Documentation' },
             { id: 'PIPELINE', label: '1. 7-Stage Pipeline' },
-            { id: 'CERT_BAYS', label: '2. All 8 Certification Bays' },
-            { id: 'DESIGNS', label: '3. 5 WikiHouse + 5 Robot Designs' },
-            { id: 'REBAR_H2', label: '4. Rebar / H2 / 4-DOF Arm & BOM' },
-            { id: 'DIAGRAMS', label: '5. Component Schematics Index' },
+            { id: 'CIRCUIT_FSM', label: '2. Circuit % & State FSM (Web + VR)' },
+            { id: 'CERT_BAYS', label: '3. All 8 Certification Bays' },
+            { id: 'DESIGNS', label: '4. 5 WikiHouse + 5 Robot Designs' },
+            { id: 'REBAR_H2', label: '5. Rebar / H2 / 4-DOF Arm & BOM' },
+            { id: 'DIAGRAMS', label: '6. Component Schematics Index' },
           ] as Array<{ id: DocSectionId; label: string }>
         ).map((tab) => (
           <button
@@ -131,6 +136,84 @@ export function DocumentationView() {
       {/* Scrollable Manual Body */}
       <div className="flex-1 overflow-y-auto p-5">
         <div className="mx-auto max-w-6xl space-y-6">
+          {/* 1. Unified 7-Stage Pipeline */}
+          {(section === 'ALL' || section === 'CIRCUIT_FSM') && (
+            <section className="rounded-xl border border-cyan-500/35 bg-slate-900/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Cpu className="h-4 w-4 text-cyan-400" />
+                  <h3 className="text-base font-bold text-slate-100">
+                    Project Circuit % &amp; Certification State-Change Machine (Desktop Web + VR/XR)
+                  </h3>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCircuitScope('WIKIHOUSE');
+                      setCircuitViewMode('CIRCUIT');
+                      setShowCircuitOverlay(true);
+                    }}
+                    className="rounded-md border border-amber-500/50 bg-amber-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-amber-200 hover:bg-amber-500/25"
+                  >
+                    Open WikiHouse Circuit %
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCircuitScope('ROBOT');
+                      setCircuitViewMode('STATE_MACHINE');
+                      setShowCircuitOverlay(true);
+                    }}
+                    className="rounded-md border border-cyan-500/50 bg-cyan-500/15 px-2.5 py-1 font-mono text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/25"
+                  >
+                    Open Robot State FSM
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs text-slate-300">
+                <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-3 space-y-1.5">
+                  <div className="font-mono text-[11px] font-bold text-amber-300">
+                    DESKTOP WEB — INTERACTIVE CIRCUIT % &amp; STATE FSM
+                  </div>
+                  <p>
+                    Click <strong>WH %</strong>, <strong>RBT %</strong>, <strong>Circuit</strong>, or{' '}
+                    <strong>State FSM</strong> in the top pipeline ribbon (or open Tab 07 Credentials)
+                    to view live 0–100% completion rings and the 7-state finite state machine (
+                    <code>S0_DESIGN_LOCKED → S1_STOCK_STAGED → S2_SHOP_FABRICATION → S4_ASSEMBLY_TEST_QA → S5_READY_TO_SIGN → S6_CREDENTIAL_VERIFIED</code>
+                    , with live <code>S3_SAFETY_LOCKOUT</code> trap branching).
+                  </p>
+                  <p>
+                    Use the inline House/Robot/Powertrain switcher to compare all 5 WikiHouse sizes
+                    and all 5 modular robots, click any SVG node to jump straight to its station, or
+                    export either diagram as <code>.svg</code>.
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-3 space-y-1.5">
+                  <div className="font-mono text-[11px] font-bold text-cyan-300">
+                    VR / XR HEADSETS — PURE THREE.JS CANVASTEXTURE CONSOLE
+                  </div>
+                  <p>
+                    Rendered natively via high-DPI <code>1280×720</code> Three.js{' '}
+                    <code>CanvasTexture</code> (zero DOM <code>&lt;Html&gt;</code> portals) inside
+                    Community Plan, Robot Configurator, Makerspace Facility, and all 8 WebXR Bays.
+                    Entering VR/AR automatically floats the board at eye height (<code>1.48 m</code>)
+                    in the operator&apos;s front-left peripheral arc.
+                  </p>
+                  <p>
+                    Point your VR controller or hand ray directly at any of the 7 Circuit nodes or 7
+                    FSM state boxes to hover-inspect and trigger actions without exiting VR (switch
+                    bays, stage raw stock lots, or sign SHA-256 credentials), or tap the 5 bottom
+                    keypad pads (<code>WH %</code>, <code>RBT %</code>, <code>ALL %</code>,{' '}
+                    <code>VIEW: %/FSM</code>, <code>NEXT &gt;</code>).
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* 1. Unified 7-Stage Pipeline */}
           {(section === 'ALL' || section === 'PIPELINE') && (
             <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">

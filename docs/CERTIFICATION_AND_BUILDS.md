@@ -140,3 +140,27 @@ Master Credential & Robot Build Passport issuance requires **all 8/8 bays passin
 - **Fiber / CO₂ Laser & Plasma (`generateLaserGcode`)**: Metric (`G21`, `G90`, `G17`), `M3`/`M5` pierce/cut cycles for internal fastener/clevis holes followed by outer perimeters across `4 mm` steel, `1/4" (6.35 mm)` steel arm gussets, and `6 mm` cast acrylic.
 - **Labeled Cut Sheets (`generateLabeledCutSheetSvg`)**: High-contrast blueprint SVGs with part UIDs, metric dimensions, and scale bars for 2D wood, 2D metal/acrylic, and 1D `6 m` / `3 m` linear bar stock.
 - **Shop-Floor Packets (`generateShopFloorPacketMarkdown`, `generateShopFloorPacketJson`)**: Self-contained fabrication & certification work orders synced to the active WikiHouse design, active Robot design, `powertrainMode` (`BATTERY_ONLY` vs `H2_HYBRID`), Stock Loading checklist, cut lists, and 8-bay certification status.
+
+
+---
+
+## 6. Per-Project Circuit Task % & Certification State-Change Machine (Desktop Web + VR/XR)
+
+Every active WikiHouse build (`WH-XXXS` through `WH-L`) and Modular Robot build (`RBT-01` through `RBT-05`, including Battery-Only `$3,200` and H2-Hybrid `$8,780`) computes both a live **Circuit Task & Completion % Diagram** (`src/domain/workflow/projectCircuit.ts`) and a **Certification State-Change Machine (FSM)** (`src/domain/workflow/certificationStateMachine.ts`), synchronized in real time across Desktop Web and WebXR VR/AR headsets.
+
+### 6.1 Finite State Machine States & Guard Transitions
+
+| State Code | State ID | Entry / Guard Condition | Failure / Lockout Path |
+| :--- | :--- | :--- | :--- |
+| `S0` | `S0_DESIGN_LOCKED` | Active WikiHouse or Robot design selected (`0` structural span errors) | Structural span error triggers `S3_SAFETY_LOCKOUT` |
+| `S1` | `S1_STOCK_STAGED` | Required raw stock lots staged (`woodSheetsLoaded`, `metalStockLoaded`, `robotHardwareStaged`) | Incomplete staging blocks progression to `S2` |
+| `S2` | `S2_SHOP_FABRICATION` | Cutting, Welding, Laser & Machining bays for the active material path (`>= 85%`, `0` critical faults) | Any safety trap (loose gloves, PVC vinyl, chuck key, gas starvation) trips `S3_SAFETY_LOCKOUT` |
+| `FAULT` | `S3_SAFETY_LOCKOUT` | Active critical fault or planted safety trap (ASTM A615 brittle rebar, solid H2 roof enclosure, H2 leak, stack over-temp, dual-channel E-stop) | Remediate trap & reset returns cleanly to `S2_SHOP_FABRICATION` |
+| `S4` | `S4_ASSEMBLY_TEST_QA` | WikiHouse Caliper QA & Shop Packets; Robot Bay 6 ESD Bench, Bay 7 ISO 3691-4 Test Cell, and Bay 8 ASTM A706/H2 Loop | Any ESD jewelry/pinched harness/H2/E-stop fault trips `S3_SAFETY_LOCKOUT` |
+| `S5` | `S5_READY_TO_SIGN` | All required gates `100%` (`>= 85%` bay score + `0` critical safety faults) | Ready to sign SHA-256 credentials |
+| `CERT` | `S6_CREDENTIAL_VERIFIED` | Verifiable SHA-256 Operator Certificate, Master Credential, or Robot Build Passport signed & verified | Terminal certified state (exportable JSON/SVG proof) |
+
+### 6.2 Desktop Web & VR/XR Headset Functional Controls
+
+- **Desktop Web (`ProjectCircuitDiagram.tsx`):** Accessible from any tab via the top ribbon (`WH %`, `RBT %`, `Circuit`, `State FSM`), embedded in Tab `07 Credentials`, and deep-linkable via `?circuit=WIKIHOUSE|ROBOT|COMBINED&view=CIRCUIT|STATE_MACHINE`. Includes an inline 5-House / 5-Robot / Powertrain switcher, clickable SVG nodes that jump straight to their target tab/bay, red lockout banners, and local `.svg` exports.
+- **VR / XR Headsets (`ProjectCircuitBoard3D.tsx` & `circuitBoardHitTest.ts`):** Pure Three.js `1280x720` `CanvasTexture` (zero `<Html>` portals) mounted across all 4 3D scenes and floated at eye height (`1.48 m`) in the operator's front-left peripheral arc during active WebXR sessions (`useXR`). Supports **full UV raycast hover & trigger on all 7 Circuit nodes and 7 FSM state boxes** (switching WebXR bays, staging stock lots, and signing SHA-256 credentials directly inside VR without exiting the headset) plus 5 tactile 3D keypad buttons (`WH %`, `RBT %`, `ALL %`, `VIEW: % / FSM`, `NEXT >`).

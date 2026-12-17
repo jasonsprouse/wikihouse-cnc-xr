@@ -41,7 +41,7 @@ npm run build
 4. **`04 Cut Lists & Packets`** — Inspect all 5 shop disciplines (Wood CNC, Laser, Welding/Rebar, Machining, Robot COTS/H₂ BOM) and download metric G-code (`.nc`), labeled cut sheets (`.svg`), R12 DXFs, BOM CSVs, and Shop-Floor Packets (`.md` / `.json`).
 5. **`05 Component Diagrams`** — Explore all **7 interactive engineering schematics** with clickable callouts, engineering specs, safety gates, and `.svg` downloads.
 6. **`06 WebXR Build & Cert`** — Follow the **FORGE-01 Instructor NPC** and the in-world **3D/VR Holographic Circuit & State-Machine Board** across **Bays 1–8**. Inside a VR headset, point your controller/hand ray at the board's bottom tactile pads (`WH %`, `RBT %`, `ALL %`, `VIEW: % / FSM`, `NEXT >`).
-7. **Live Project Circuit % & Certification State-Change Diagram** — Click `WH %`, `RBT %`, `Circuit`, or `State FSM` in the top ribbon (or inside Tab `07`) to track granular completion `%` and state transitions for each house and robot build, click any node to jump straight to that station, or export `.svg`.
+7. **Live Project Circuit % & Certification State-Change Diagram (Desktop Web + VR/XR)** — Track granular `0%–100%` completion and live certification state transitions for every WikiHouse and modular robot build from the top ribbon (`WH %`, `RBT %`, `Circuit`, `State FSM`), inside Tab `07`, or directly inside any 3D/VR headset bay (see full Web + VR/XR breakdown below).
 8. **`07 Credentials` & `08 Docs`** — Sign and offline-verify SHA-256 certificates and Robot Build Passports, and read the full in-app certification manual.
 
 ---
@@ -83,6 +83,41 @@ stateDiagram-v2
     S3_SAFETY_LOCKOUT --> S2_SHOP_FABRICATION : remediate & reset
     S6_CREDENTIAL_VERIFIED --> [*]
 ```
+
+---
+
+## Live Project Circuit % & Certification State-Change Diagrams (Desktop Web + VR/XR)
+
+Both diagrams are live, stateful, and synchronized in real time between **Desktop Web** (`src/components/ProjectCircuitDiagram.tsx`) and **3D / WebXR Headsets** (`src/scenes/ProjectCircuitBoard3D.tsx` + `src/domain/workflow/circuitBoardHitTest.ts`):
+
+### 1. Project Circuit Task & Completion % Diagram (`src/domain/workflow/projectCircuit.ts`)
+- **Per-Project Circuit Computation:** Evaluates 7 live circuit nodes arranged around a central **radial `0%–100%` completion gauge** for:
+  - **WikiHouse Build (`WIKIHOUSE`)**: `1. DESIGN` (Skylark layout & zero span errors) → `2. STOCK` (wood & metal staging) → `3. BAY 1 ZONE` (NFPA 51B) → `4. BAY 2 CNC` (7-layer CAM & ±0.25 mm caliper QA) → `5. BAY 3/4` (steel hold-downs & welding) → `6. PACKETS` (G-code & cut-sheet exports) → `7. CERT VC` (SHA-256 House Builder Credential).
+  - **Modular Robot Build (`ROBOT`)**: Dynamically adapts to the active robot's chassis material and powertrain: `1. SPEC/BOM` → `2. STOCK` (material-matched stock + electronics/H₂ kit) → `3. FAB BAYS` (`Wood CNC + Laser + Machining` for Birch Ply DIY; `Welding + Laser + Machining` for ASTM A706 Rebar Truss) → `4. BAY 6 ESD` → `5. BAY 7 TEST` → `6. BAY 8 H2` (for `RBT-05` Rebar H₂ Robot Dog) or `BAY 1 ZONE` → `7. PASSPORT` (SHA-256 Robot Build Passport).
+  - **Combined Microfactory (`COMBINED`)**: Tracks all 7 unified stages across all 8 certification bays.
+- **LED & Trace Semantics:**
+  - **Emerald Green (`VERIFIED`):** Node at `100%`; outgoing circuit trace energizes solid green.
+  - **Amber (`ACTIVE / NEXT`):** Current frontier task needing operator action.
+  - **Crimson Red (`SAFETY TRAP`):** Active safety violation or planted trap (structural span error, ASTM A615 brittle rebar, solid H₂ roof enclosure, H₂ leak / stack over-temp / E-stop cutoff).
+  - **Slate (`QUEUED`):** Downstream task waiting for earlier gates.
+
+### 2. Certification State-Change Diagram (`src/domain/workflow/certificationStateMachine.ts`)
+- Tracks each house and robot build across **7 explicit finite states** (`S0_DESIGN_LOCKED`, `S1_STOCK_STAGED`, `S2_SHOP_FABRICATION`, `S3_SAFETY_LOCKOUT`, `S4_ASSEMBLY_TEST_QA`, `S5_READY_TO_SIGN`, `S6_CREDENTIAL_VERIFIED`) with directed guard arrows (`0 spec errors`, `stock 100%`, `fab >= 85%`, `QA & test pass`, `sign SHA-256`, `trap / fault`, `A615 / H2 / E-stop`, `remediate & reset`).
+- When any critical fault or trap fires (for example, switching Bay 8 to `ASTM_A615_TRAP` or `SOLID_ROOF_TRAP`, or injecting an STM32 H₂ leak/E-stop fault), the diagram immediately branches into **`S3_SAFETY_LOCKOUT`** with a red lockout banner and one-click remediation path.
+
+### 3. How It Works on Desktop Web
+- **Always-Visible Top Ribbon Triggers:** Live mini radial gauges (`WH-M 22%`, `RBT-05 14%`), plus one-click **`Circuit`** and **`State FSM`** buttons open the interactive drawer from any of the 8 tabs.
+- **Inline 5-House / 5-Robot Switcher:** Switch between all 5 WikiHouse designs, all 5 Modular Robot designs, and **Battery-Only (`$3,200`)** vs **H₂-Hybrid (`$8,780`)** directly inside the diagram drawer or Tab `07 Credentials` and watch nodes, percentages, and states recompute immediately.
+- **Direct Click-to-Station Navigation & SVG Export:** Click any circuit node or FSM state box to jump directly to its tab or WebXR certification bay, or click **Export SVG** to download a crisp vector schematic (`.svg`) locally.
+
+### 4. How It Works Inside VR / XR Headsets (Quest, Vision Pro, PCVR)
+- **Native Pure-WebGL `1280×720` `CanvasTexture`:** Built with zero `@react-three/drei <Html>` DOM portals so every circuit trace, completion gauge, and state transition renders crisply inside native WebXR headset sessions across all 4 3D scenes (Community Plan, Robot Configurator, Makerspace Facility, and all 8 Certification Bays in Tab `06`).
+- **Automatic Eye-Level VR Floating Arc:** When clicking **Enter VR** or **Enter AR/MR** in Tab `06`, `VrSpatialCircuitBoard` detects the active WebXR session (`useXR`) and floats the holographic console cleanly in the operator's front-left peripheral arc at comfortable eye height (`1.48 m`).
+- **Direct VR Raycast Hover & Node Triggering:** Point your VR controller laser or hand ray directly at **any of the 7 Circuit task pads or 7 FSM state boxes** on the 3D screen (`hitTestCircuitBoardUv`) to see a live hover halo and spec preview, then pull the trigger to act **without ever exiting VR**:
+  - **Bay Nodes (`Bay 1`–`Bay 8`):** Seamlessly teleports/switches to that WebXR certification bay inside the active VR session.
+  - **Stock Node (`STOCK` / `S1`):** Stages the next unloaded raw stock lot directly inside VR and updates the circuit percentage immediately.
+  - **Credential Node (`CERT VC` / `PASSPORT` / `S5`):** Signs and issues the SHA-256 credentials & Robot Build Passport right inside VR, advancing the state machine to **`S6_CREDENTIAL_VERIFIED`**.
+- **5 Tactile 3D Keypad Pads Below the Screen:** Trigger **`WH %`**, **`RBT %`**, **`ALL %`** (switch project scope, synced with Desktop), **`VIEW: %` / `VIEW: FSM`** (flip between Circuit % and State-Change FSM), or **`NEXT >`** (advance straight to the next incomplete task).
 
 ### Verifiable Credentials & Digital Identity Path
 Upon completing the required bays with ≥ 85% and 0 critical safety faults, Tab `07 Credentials` signs and exports **three offline-verifiable SHA-256 credential schemas** (with built-in tamper detection in the Offline Verifier):

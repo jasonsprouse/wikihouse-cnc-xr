@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useXR } from '@react-three/xr';
 import * as THREE from 'three';
 import type { FabricationBayId } from '../domain/makerspace/types';
+import {
+  CIRCUIT_CANVAS_H,
+  CIRCUIT_CANVAS_W,
+  hitTestCircuitBoardUv,
+  mapFsmLogicalX,
+  mapFsmLogicalY,
+  type CircuitCanvasRect,
+} from '../domain/workflow/circuitBoardHitTest';
 import {
   fsmEdgeColor,
   fsmNodeFill,
@@ -75,10 +83,12 @@ function drawArrowhead(
 
 function buildCircuitCanvasTexture(
   circuit: ProjectCircuitModel,
-  vrPresenting: boolean
+  vrPresenting: boolean,
+  hoveredRect: CircuitCanvasRect | null,
+  statusNotice: string | null
 ): THREE.CanvasTexture {
-  const width = 1280;
-  const height = 720;
+  const width = CIRCUIT_CANVAS_W;
+  const height = CIRCUIT_CANVAS_H;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -119,8 +129,8 @@ function buildCircuitCanvasTexture(
   ctx.textBaseline = 'middle';
   ctx.fillText(
     vrPresenting
-      ? `WEBXR HEADSET CIRCUIT · ${circuit.scope}`
-      : `PROJECT CIRCUIT TELEMETRY · ${circuit.scope}`,
+      ? `WEBXR HEADSET CIRCUIT · ${circuit.scope} (POINT & TRIGGER ANY NODE)`
+      : `PROJECT CIRCUIT TELEMETRY · ${circuit.scope} (CLICK ANY NODE)`,
     42,
     44
   );
@@ -230,23 +240,31 @@ function buildCircuitCanvasTexture(
   ctx.fillText(circuit.projectCode, cx, cy + 56);
 
   points.forEach(({ node, x, y }) => {
-    const border = statusColor(node.status);
+    const isHovered = hoveredRect?.id === node.id;
+    const border = isHovered ? '#ffffff' : statusColor(node.status);
     const fill = statusFill(node.status);
     const boxW = 204;
     const boxH = 88;
     const bx = x - boxW / 2;
     const by = y - boxH / 2;
 
+    if (isHovered) {
+      drawRoundedRect(ctx, bx - 5, by - 5, boxW + 10, boxH + 10, 18);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
+
     drawRoundedRect(ctx, bx, by, boxW, boxH, 14);
     ctx.fillStyle = fill;
     ctx.fill();
     ctx.strokeStyle = border;
-    ctx.lineWidth = node.status === 'ACTIVE' || node.status === 'BLOCKED' ? 4.5 : 3;
+    ctx.lineWidth = isHovered || node.status === 'ACTIVE' || node.status === 'BLOCKED' ? 4.5 : 3;
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(bx + 20, by + 24, 8, 0, Math.PI * 2);
-    ctx.fillStyle = border;
+    ctx.fillStyle = statusColor(node.status);
     ctx.fill();
 
     ctx.textAlign = 'left';
@@ -256,7 +274,7 @@ function buildCircuitCanvasTexture(
     ctx.fillText(`${node.step}. ${node.shortLabel}`, bx + 36, by + 24, 114);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = border;
+    ctx.fillStyle = statusColor(node.status);
     ctx.font = 'bold 18px monospace';
     ctx.fillText(`${node.completionPct}%`, bx + boxW - 14, by + 24);
 
@@ -266,15 +284,16 @@ function buildCircuitCanvasTexture(
     ctx.fill();
     if (node.completionPct > 0) {
       drawRoundedRect(ctx, bx + 14, by + 44, Math.max(10, (barW * node.completionPct) / 100), 10, 5);
-      ctx.fillStyle = border;
+      ctx.fillStyle = statusColor(node.status);
       ctx.fill();
     }
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = isHovered ? '#38bdf8' : '#cbd5e1';
     ctx.font = 'bold 14px system-ui, sans-serif';
-    const tag =
-      node.status === 'COMPLETED'
+    const tag = isHovered
+      ? '▶ CLICK / TRIGGER'
+      : node.status === 'COMPLETED'
         ? 'VERIFIED'
         : node.status === 'BLOCKED'
           ? 'SAFETY TRAP'
@@ -285,22 +304,27 @@ function buildCircuitCanvasTexture(
   });
 
   drawRoundedRect(ctx, 20, height - 68, width - 40, 48, 12);
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = statusNotice ? '#082f49' : '#0f172a';
   ctx.fill();
-  ctx.strokeStyle = '#334155';
+  ctx.strokeStyle = statusNotice ? '#38bdf8' : '#334155';
   ctx.lineWidth = 2;
   ctx.stroke();
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#f59e0b';
+  ctx.fillStyle = statusNotice ? '#7dd3fc' : hoveredRect ? '#38bdf8' : '#f59e0b';
   ctx.font = 'bold 18px monospace';
-  ctx.fillText(`NEXT: ${circuit.nextActionLabel}`, 38, height - 44, 780);
+  const footerLeft = statusNotice
+    ? statusNotice
+    : hoveredRect
+      ? `SELECT: ${hoveredRect.label} — ${hoveredRect.detail}`
+      : `NEXT: ${circuit.nextActionLabel}`;
+  ctx.fillText(footerLeft, 38, height - 44, 820);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 16px monospace';
-  ctx.fillText(circuit.subtitle, width - 38, height - 44, 420);
+  ctx.font = 'bold 15px monospace';
+  ctx.fillText(circuit.subtitle, width - 38, height - 44, 390);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -311,10 +335,12 @@ function buildCircuitCanvasTexture(
 
 function buildStateMachineCanvasTexture(
   fsm: CertificationStateMachineModel,
-  vrPresenting: boolean
+  vrPresenting: boolean,
+  hoveredRect: CircuitCanvasRect | null,
+  statusNotice: string | null
 ): THREE.CanvasTexture {
-  const width = 1280;
-  const height = 720;
+  const width = CIRCUIT_CANVAS_W;
+  const height = CIRCUIT_CANVAS_H;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -345,7 +371,6 @@ function buildStateMachineCanvasTexture(
     ctx.stroke();
   }
 
-  // Header
   drawRoundedRect(ctx, 20, 20, width - 40, 74, 16);
   ctx.fillStyle = '#0f172a';
   ctx.fill();
@@ -356,8 +381,8 @@ function buildStateMachineCanvasTexture(
   ctx.textBaseline = 'middle';
   ctx.fillText(
     vrPresenting
-      ? `WEBXR CERTIFICATION STATE MACHINE · ${fsm.scope}`
-      : `CERTIFICATION STATE-CHANGE FSM · ${fsm.scope}`,
+      ? `WEBXR CERTIFICATION STATE MACHINE · ${fsm.scope} (TRIGGER ANY STATE)`
+      : `CERTIFICATION STATE-CHANGE FSM · ${fsm.scope} (CLICK ANY STATE)`,
     42,
     44
   );
@@ -371,13 +396,8 @@ function buildStateMachineCanvasTexture(
   ctx.font = 'bold 22px monospace';
   ctx.fillText(`STATE: ${fsm.currentStateId} (${fsm.completionPct}%)`, width - 42, 58, 430);
 
-  // Coordinate mapper from 920x440 logical space into 1280x720 canvas
-  const sx = (x: number) => Math.round((x / 920) * (width - 64) + 32);
-  const sy = (y: number) => Math.round(((y - 52) / 388) * 535 + 104);
-
   const byId = new Map(fsm.nodes.map((n) => [n.id, n]));
 
-  // Transitions
   fsm.transitions.forEach((tr) => {
     const from = byId.get(tr.from);
     const to = byId.get(tr.to);
@@ -389,65 +409,65 @@ function buildStateMachineCanvasTexture(
     ctx.lineWidth = tr.status === 'TRAVERSED' || tr.status === 'FAULT_TRIPPED' ? 4.5 : 3;
     if (tr.status !== 'TRAVERSED') ctx.setLineDash([10, 7]);
 
-    let x1 = sx(from.x + 88);
-    let y1 = sy(from.y);
-    let x2 = sx(to.x - 92);
-    let y2 = sy(to.y);
+    let x1 = mapFsmLogicalX(from.x + 82);
+    let y1 = mapFsmLogicalY(from.y);
+    let x2 = mapFsmLogicalX(to.x - 86);
+    let y2 = mapFsmLogicalY(to.y);
     let cx1 = (x1 + x2) / 2;
     let cy1 = (y1 + y2) / 2;
     let lx = cx1;
-    let ly = y1 - 22;
+    let ly = mapFsmLogicalY(80);
     let angle = 0;
 
     if (tr.id === 'T4_5') {
-      x1 = sx(from.x);
-      y1 = sy(from.y + 40);
-      x2 = sx(to.x + 20);
-      y2 = sy(to.y - 42);
-      cx1 = sx(from.x);
-      cy1 = sy(255);
-      lx = sx(776);
-      ly = sy(248);
+      x1 = mapFsmLogicalX(from.x + 16);
+      y1 = mapFsmLogicalY(from.y + 36);
+      x2 = mapFsmLogicalX(to.x + 48);
+      y2 = mapFsmLogicalY(to.y - 38);
+      cx1 = mapFsmLogicalX(848);
+      cy1 = mapFsmLogicalY(256);
+      lx = mapFsmLogicalX(816);
+      ly = mapFsmLogicalY(258);
       angle = Math.atan2(y2 - cy1, x2 - cx1);
     } else if (tr.id === 'T5_6') {
-      x1 = sx(from.x - 86);
-      y1 = sy(from.y);
-      x2 = sx(to.x + 92);
-      y2 = sy(to.y);
+      x1 = mapFsmLogicalX(from.x - 82);
+      y1 = mapFsmLogicalY(from.y);
+      x2 = mapFsmLogicalX(to.x + 86);
+      y2 = mapFsmLogicalY(to.y);
       cx1 = (x1 + x2) / 2;
       cy1 = y1;
-      lx = sx(440);
-      ly = sy(396);
+      lx = mapFsmLogicalX(470);
+      ly = mapFsmLogicalY(374);
       angle = Math.PI;
     } else if (tr.id === 'T2_FAULT') {
-      x1 = sx(from.x - 16);
-      y1 = sy(from.y + 40);
-      x2 = sx(to.x + 30);
-      y2 = sy(to.y - 42);
-      cx1 = sx(520);
-      cy1 = sy(250);
-      lx = sx(548);
-      ly = sy(238);
+      x1 = mapFsmLogicalX(from.x - 8);
+      y1 = mapFsmLogicalY(from.y + 36);
+      x2 = mapFsmLogicalX(to.x + 44);
+      y2 = mapFsmLogicalY(to.y - 36);
+      cx1 = mapFsmLogicalX(545);
+      cy1 = mapFsmLogicalY(198);
+      lx = mapFsmLogicalX(556);
+      ly = mapFsmLogicalY(198);
       angle = Math.atan2(y2 - cy1, x2 - cx1);
     } else if (tr.id === 'T4_FAULT') {
-      x1 = sx(from.x - 56);
-      y1 = sy(from.y + 40);
-      x2 = sx(to.x + 76);
-      y2 = sy(to.y - 34);
-      cx1 = sx(625);
-      cy1 = sy(256);
-      lx = sx(640);
-      ly = sy(266);
+      x1 = mapFsmLogicalX(from.x - 46);
+      y1 = mapFsmLogicalY(from.y + 36);
+      x2 = mapFsmLogicalX(to.x + 84);
+      y2 = mapFsmLogicalY(to.y - 12);
+      cx1 = mapFsmLogicalX(668);
+      cy1 = mapFsmLogicalY(212);
+      lx = mapFsmLogicalX(668);
+      ly = mapFsmLogicalY(212);
       angle = Math.atan2(y2 - cy1, x2 - cx1);
     } else if (tr.id === 'T_FAULT_RECOVER') {
-      x1 = sx(from.x - 42);
-      y1 = sy(from.y - 42);
-      x2 = sx(to.x - 55);
-      y2 = sy(to.y + 42);
-      cx1 = sx(425);
-      cy1 = sy(235);
-      lx = sx(398);
-      ly = sy(242);
+      x1 = mapFsmLogicalX(from.x - 24);
+      y1 = mapFsmLogicalY(from.y - 36);
+      x2 = mapFsmLogicalX(to.x - 58);
+      y2 = mapFsmLogicalY(to.y + 38);
+      cx1 = mapFsmLogicalX(430);
+      cy1 = mapFsmLogicalY(194);
+      lx = mapFsmLogicalX(420);
+      ly = mapFsmLogicalY(194);
       angle = Math.atan2(y2 - cy1, x2 - cx1);
     } else {
       angle = Math.atan2(y2 - y1, x2 - x1);
@@ -457,11 +477,20 @@ function buildStateMachineCanvasTexture(
     ctx.moveTo(x1, y1);
     ctx.quadraticCurveTo(cx1, cy1, x2, y2);
     ctx.stroke();
+
+    if (tr.id === 'T0_1' || tr.id === 'T1_2' || tr.id === 'T2_4') {
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(lx, ly + 14);
+      ctx.lineTo(lx, y1 - 6);
+      ctx.stroke();
+    }
     ctx.restore();
 
     drawArrowhead(ctx, x2, y2, angle, color, 13);
 
-    // Guard pill
     drawRoundedRect(ctx, lx - 74, ly - 14, 148, 26, 6);
     ctx.fillStyle = '#020617';
     ctx.fill();
@@ -476,25 +505,31 @@ function buildStateMachineCanvasTexture(
     ctx.fillText(tr.guardLabel, lx, ly, 136);
   });
 
-  // State Nodes
   fsm.nodes.forEach((n) => {
-    const border = fsmNodeStroke(n.status);
+    const isHovered = hoveredRect?.id === n.id;
+    const border = isHovered ? '#ffffff' : fsmNodeStroke(n.status);
     const fill = fsmNodeFill(n.status);
-    const nx = sx(n.x);
-    const ny = sy(n.y);
-    const w = 232;
-    const h = 108;
+    const nx = mapFsmLogicalX(n.x);
+    const ny = mapFsmLogicalY(n.y);
+    const w = 216;
+    const h = 96;
+
+    if (isHovered) {
+      drawRoundedRect(ctx, nx - w / 2 - 5, ny - h / 2 - 5, w + 10, h + 10, 20);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
 
     drawRoundedRect(ctx, nx - w / 2, ny - h / 2, w, h, 16);
     ctx.fillStyle = fill;
     ctx.fill();
     ctx.strokeStyle = border;
-    ctx.lineWidth = n.status === 'CURRENT' || n.status === 'FAULT' ? 4.5 : 3;
+    ctx.lineWidth = isHovered || n.status === 'CURRENT' || n.status === 'FAULT' ? 4.5 : 3;
     ctx.stroke();
 
-    // Code badge
     drawRoundedRect(ctx, nx - w / 2 + 12, ny - h / 2 + 12, 62, 24, 6);
-    ctx.fillStyle = border;
+    ctx.fillStyle = fsmNodeStroke(n.status);
     ctx.fill();
 
     ctx.textAlign = 'center';
@@ -504,7 +539,7 @@ function buildStateMachineCanvasTexture(
     ctx.fillText(n.code, nx - w / 2 + 43, ny - h / 2 + 24);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = border;
+    ctx.fillStyle = fsmNodeStroke(n.status);
     ctx.font = 'bold 16px monospace';
     ctx.fillText(`${n.completionPct}%`, nx + w / 2 - 14, ny - h / 2 + 24);
 
@@ -513,36 +548,41 @@ function buildStateMachineCanvasTexture(
     ctx.font = 'bold 18px system-ui, sans-serif';
     ctx.fillText(n.label, nx, ny + 8, w - 20);
 
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = isHovered ? '#fbbf24' : '#94a3b8';
     ctx.font = 'bold 13px monospace';
-    ctx.fillText(n.detail, nx, ny + 34, w - 20);
+    ctx.fillText(isHovered ? '▶ CLICK / TRIGGER STATE' : n.detail, nx, ny + 34, w - 20);
   });
 
-  // Footer
   drawRoundedRect(ctx, 20, height - 68, width - 40, 48, 12);
-  ctx.fillStyle = fsm.activeFaultReason ? '#450a0a' : '#0f172a';
+  ctx.fillStyle = statusNotice ? '#082f49' : fsm.activeFaultReason ? '#450a0a' : '#0f172a';
   ctx.fill();
-  ctx.strokeStyle = fsm.activeFaultReason ? '#ef4444' : '#334155';
+  ctx.strokeStyle = statusNotice ? '#38bdf8' : fsm.activeFaultReason ? '#ef4444' : '#334155';
   ctx.lineWidth = 2;
   ctx.stroke();
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = fsm.activeFaultReason ? '#fca5a5' : '#10b981';
+  ctx.fillStyle = statusNotice
+    ? '#7dd3fc'
+    : hoveredRect
+      ? '#fbbf24'
+      : fsm.activeFaultReason
+        ? '#fca5a5'
+        : '#10b981';
   ctx.font = 'bold 17px monospace';
-  ctx.fillText(
-    fsm.activeFaultReason
-      ? `LOCKOUT FAULT: ${fsm.activeFaultReason}`
-      : `CREDENTIAL SCHEMA: ${fsm.credentialSchema}`,
-    38,
-    height - 44,
-    840
-  );
+  const footerText = statusNotice
+    ? statusNotice
+    : hoveredRect
+      ? `STATE: ${hoveredRect.label} — ${hoveredRect.detail}`
+      : fsm.activeFaultReason
+        ? `LOCKOUT FAULT: ${fsm.activeFaultReason}`
+        : `CREDENTIAL SCHEMA: ${fsm.credentialSchema}`;
+  ctx.fillText(footerText, 38, height - 44, 840);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#94a3b8';
   ctx.font = 'bold 15px monospace';
-  ctx.fillText('TAP [CIRCUIT / FSM] TO SWITCH VIEW', width - 38, height - 44, 380);
+  ctx.fillText('TAP [VIEW: FSM/%] TO SWITCH', width - 38, height - 44, 380);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -637,7 +677,9 @@ export interface ProjectCircuitBoard3DProps {
 
 /**
  * Pure Three.js CanvasTexture 3D & WebXR Holographic Project Circuit + Certification State Machine Board.
- * Zero @react-three/drei <Html> portals — 100% readable & interactive in VR headsets.
+ * - Zero @react-three/drei <Html> portals — 100% native inside Meta Quest, Vision Pro, PCVR, and Desktop WebGL.
+ * - Full UV raycast hit-testing: hover and click/trigger ANY of the 7 Circuit nodes or 7 FSM state boxes directly on the 3D screen.
+ * - In active VR sessions: switches bays, stages raw stock, and signs SHA-256 credentials directly inside VR without exiting the headset!
  */
 export function ProjectCircuitBoard3D({
   position,
@@ -649,18 +691,23 @@ export function ProjectCircuitBoard3D({
 }: ProjectCircuitBoard3DProps) {
   const showVrCircuitBoard = useAppStore((s) => s.showVrCircuitBoard);
   const activeCircuitScope = useAppStore((s) => s.activeCircuitScope);
+  const circuitScopePinnedByUser = useAppStore((s) => s.circuitScopePinnedByUser);
   const setActiveCircuitScope = useAppStore((s) => s.setActiveCircuitScope);
   const circuitViewMode = useAppStore((s) => s.circuitViewMode);
   const setCircuitViewMode = useAppStore((s) => s.setCircuitViewMode);
   const getProjectCircuit = useAppStore((s) => s.getProjectCircuit);
   const getCertificationStateMachine = useAppStore((s) => s.getCertificationStateMachine);
   const openBayInXrLab = useAppStore((s) => s.openBayInXrLab);
+  const setActiveCertBay = useAppStore((s) => s.setActiveCertBay);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const toggleStockCheck = useAppStore((s) => s.toggleStockCheck);
+  const completeExamAndIssueCertificate = useAppStore((s) => s.completeExamAndIssueCertificate);
 
-  // Local override lets each scene start on its defaultScope while still responding to 3D clicks!
-  const [userPickedScope, setUserPickedScope] = useState<ProjectCircuitScope | null>(null);
+  const [hoveredRect, setHoveredRect] = useState<CircuitCanvasRect | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
   const effectiveScope: ProjectCircuitScope =
-    userPickedScope ?? defaultScope ?? activeCircuitScope;
+    circuitScopePinnedByUser || !defaultScope ? activeCircuitScope : defaultScope;
 
   const auditLen = useAppStore((s) => s.auditLog.length);
   const stockChecklist = useAppStore((s) => s.stockChecklist);
@@ -683,16 +730,24 @@ export function ProjectCircuitBoard3D({
         : combinedCircuit;
   const fsm = getCertificationStateMachine(effectiveScope);
 
+  useEffect(() => {
+    if (!statusNotice) return;
+    const t = setTimeout(() => setStatusNotice(null), 3200);
+    return () => clearTimeout(t);
+  }, [statusNotice]);
+
   const screenTexture = useMemo(
     () =>
       circuitViewMode === 'STATE_MACHINE'
-        ? buildStateMachineCanvasTexture(fsm, vrPresenting)
-        : buildCircuitCanvasTexture(circuit, vrPresenting),
+        ? buildStateMachineCanvasTexture(fsm, vrPresenting, hoveredRect, statusNotice)
+        : buildCircuitCanvasTexture(circuit, vrPresenting, hoveredRect, statusNotice),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       effectiveScope,
       circuitViewMode,
       vrPresenting,
+      hoveredRect?.id,
+      statusNotice,
       auditLen,
       stockChecklist,
       rebarH2ArmCert,
@@ -726,12 +781,100 @@ export function ProjectCircuitBoard3D({
 
   if (!showVrCircuitBoard) return null;
 
-  const selectScope = (scope: ProjectCircuitScope) => {
-    setUserPickedScope(scope);
-    setActiveCircuitScope(scope);
+  const triggerNodeAction = (hit: CircuitCanvasRect) => {
+    if (vrPresenting) {
+      // Keep the operator inside the live VR headset session!
+      if (hit.targetBay) {
+        setActiveCertBay(hit.targetBay);
+        setStatusNotice(`VR TELEPORT → ${hit.targetBay.replace(/_/g, ' ')}`);
+        return;
+      }
+      if (
+        hit.id === 'WH_STOCK' ||
+        hit.id === 'RBT_STOCK' ||
+        hit.id === 'ALL_STOCK' ||
+        hit.id === 'S1_STOCK_STAGED'
+      ) {
+        if (!stockChecklist.woodSheetsLoaded) {
+          toggleStockCheck('woodSheetsLoaded');
+          setStatusNotice('VR STOCK STAGED: 18 mm Wood Sheets Loaded');
+        } else if (!stockChecklist.metalStockLoaded) {
+          toggleStockCheck('metalStockLoaded');
+          setStatusNotice('VR STOCK STAGED: Steel & ASTM A706 Rebar Loaded');
+        } else if (!stockChecklist.robotHardwareStaged) {
+          toggleStockCheck('robotHardwareStaged');
+          setStatusNotice('VR STOCK STAGED: Robot Electronics & H2 Kit Loaded');
+        } else {
+          setStatusNotice('ALL RAW STOCK LOTS ALREADY STAGED (100%)');
+        }
+        return;
+      }
+      if (
+        hit.id === 'WH_CERT' ||
+        hit.id === 'RBT_PASSPORT' ||
+        hit.id === 'ALL_CERT' ||
+        hit.id === 'S5_READY_TO_SIGN' ||
+        hit.id === 'S6_CREDENTIAL_VERIFIED'
+      ) {
+        void completeExamAndIssueCertificate();
+        setStatusNotice('VR CREDENTIAL SIGNED: SHA-256 Proofs & Robot Passport Issued');
+        return;
+      }
+      setStatusNotice(`VR INSPECT: ${hit.label}`);
+      return;
+    }
+
+    // Desktop 3D navigation
+    if (hit.targetBay) {
+      openBayInXrLab(hit.targetBay);
+    } else {
+      setActiveTab(hit.targetTab);
+    }
+  };
+
+  const handleScreenPointerMove = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    if (!e.uv) return;
+    const hit = hitTestCircuitBoardUv(e.uv.x, e.uv.y, circuitViewMode, circuit, fsm);
+    if (hit?.id !== hoveredRect?.id) {
+      setHoveredRect(hit);
+    }
+  };
+
+  const handleScreenClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (!e.uv) return;
+    const hit = hitTestCircuitBoardUv(e.uv.x, e.uv.y, circuitViewMode, circuit, fsm);
+    if (hit) {
+      triggerNodeAction(hit);
+    }
   };
 
   const handleNext = () => {
+    if (vrPresenting) {
+      if (circuit.nextTargetBay) {
+        setActiveCertBay(circuit.nextTargetBay);
+        setStatusNotice(`VR NEXT → ${circuit.nextTargetBay.replace(/_/g, ' ')}`);
+      } else if (circuit.nextTargetTab === 'MAKERSPACE') {
+        triggerNodeAction({
+          id: 'ALL_STOCK',
+          label: 'STOCK',
+          detail: '',
+          x: 0,
+          y: 0,
+          w: 0,
+          h: 0,
+          targetTab: 'MAKERSPACE',
+          kind: 'CIRCUIT_NODE',
+        });
+      } else if (circuit.nextTargetTab === 'CERTIFICATE') {
+        void completeExamAndIssueCertificate();
+        setStatusNotice('VR SIGNED: SHA-256 Credentials & Passport Issued');
+      } else {
+        setStatusNotice(`NEXT STEP: ${circuit.nextActionLabel}`);
+      }
+      return;
+    }
     if (circuit.nextTargetBay) {
       openBayInXrLab(circuit.nextTargetBay);
     } else {
@@ -778,7 +921,13 @@ export function ProjectCircuitBoard3D({
         />
       </mesh>
 
-      <mesh position={[0, 0.035, 0.034]}>
+      {/* Interactive UV-Raycast Screen Plane (Mouse & WebXR Controller/Hand Ray Interactive) */}
+      <mesh
+        position={[0, 0.035, 0.034]}
+        onPointerMove={handleScreenPointerMove}
+        onPointerOut={() => setHoveredRect(null)}
+        onClick={handleScreenClick}
+      >
         <planeGeometry args={[1.96, 1.1]} />
         <meshBasicMaterial map={screenTexture} toneMapped={false} />
       </mesh>
@@ -790,21 +939,21 @@ export function ProjectCircuitBoard3D({
           active={effectiveScope === 'WIKIHOUSE'}
           accent="#f59e0b"
           position={[-0.8, 0, 0]}
-          onPress={() => selectScope('WIKIHOUSE')}
+          onPress={() => setActiveCircuitScope('WIKIHOUSE')}
         />
         <VrPadButton
           label={`RBT ${rbtCircuit.completionPct}%`}
           active={effectiveScope === 'ROBOT'}
           accent="#38bdf8"
           position={[-0.4, 0, 0]}
-          onPress={() => selectScope('ROBOT')}
+          onPress={() => setActiveCircuitScope('ROBOT')}
         />
         <VrPadButton
           label={`ALL ${combinedCircuit.completionPct}%`}
           active={effectiveScope === 'COMBINED'}
           accent="#10b981"
           position={[0, 0, 0]}
-          onPress={() => selectScope('COMBINED')}
+          onPress={() => setActiveCircuitScope('COMBINED')}
         />
         <VrPadButton
           label={circuitViewMode === 'STATE_MACHINE' ? 'VIEW: FSM' : 'VIEW: %'}
@@ -832,13 +981,13 @@ const BAY_CIRCUIT_POSES: Record<
   { pos: [number, number, number]; rot: [number, number, number]; scale: number }
 > = {
   ZONING_SAFETY: { pos: [-7.0, 2.75, 5.8], rot: [0, 0.45, 0], scale: 2.1 },
-  WOOD_CNC: { pos: [-1.95, 1.55, -1.65], rot: [0, 0.48, 0], scale: 0.92 },
-  WELDING: { pos: [-1.95, 1.55, -1.55], rot: [0, 0.48, 0], scale: 0.92 },
-  LASER: { pos: [-1.95, 1.55, -1.55], rot: [0, 0.48, 0], scale: 0.92 },
-  MACHINING: { pos: [-1.95, 1.55, -1.55], rot: [0, 0.48, 0], scale: 0.92 },
-  ROBOT_ASSEMBLY: { pos: [-1.95, 1.55, -1.45], rot: [0, 0.52, 0], scale: 0.92 },
-  ROBOT_TESTING: { pos: [-3.15, 1.75, -1.55], rot: [0, 0.55, 0], scale: 1.05 },
-  REBAR_H2_ARM: { pos: [-2.2, 1.6, -1.55], rot: [0, 0.52, 0], scale: 0.95 },
+  WOOD_CNC: { pos: [2.05, 1.44, 0.48], rot: [0, -0.88, 0], scale: 0.66 },
+  WELDING: { pos: [2.05, 1.44, 0.48], rot: [0, -0.88, 0], scale: 0.66 },
+  LASER: { pos: [2.05, 1.44, 0.48], rot: [0, -0.88, 0], scale: 0.66 },
+  MACHINING: { pos: [2.05, 1.44, 0.48], rot: [0, -0.88, 0], scale: 0.66 },
+  ROBOT_ASSEMBLY: { pos: [2.32, 1.52, 0.52], rot: [0, -0.88, 0], scale: 0.72 },
+  ROBOT_TESTING: { pos: [3.35, 1.98, 1.55], rot: [0, -0.94, 0], scale: 0.88 },
+  REBAR_H2_ARM: { pos: [2.62, 1.7, 0.16], rot: [0, -0.84, 0], scale: 0.76 },
 };
 
 /**
@@ -854,13 +1003,13 @@ export function VrSpatialCircuitBoard({
   originPos: [number, number, number];
 }) {
   const xrSession = useXR((s) => s.session);
-  const isPresenting = xrSession !== null;
+  const isPresenting = Boolean(xrSession);
   const pose = BAY_CIRCUIT_POSES[activeBay] ?? BAY_CIRCUIT_POSES.WOOD_CNC;
 
   const finalPos: [number, number, number] = isPresenting
-    ? [originPos[0] - 0.92, 1.48, originPos[2] - 1.38]
+    ? [originPos[0] - 0.72, 1.52, originPos[2] - 1.45]
     : pose.pos;
-  const finalRot: [number, number, number] = isPresenting ? [0, 0.46, 0] : pose.rot;
+  const finalRot: [number, number, number] = isPresenting ? [0, 0.42, 0] : pose.rot;
   const finalScale = isPresenting ? 0.62 : pose.scale;
 
   return (

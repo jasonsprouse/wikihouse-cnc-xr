@@ -273,8 +273,8 @@ export function evaluateCertificationStateMachine(
       detail: s0Detail,
       status: statusForLinear('S0_DESIGN_LOCKED', designPct),
       completionPct: designPct,
-      x: 112,
-      y: 145,
+      x: 110,
+      y: 132,
       targetTab: scope === 'ROBOT' ? 'ROBOT_DESIGN' : 'COMMUNITY',
     },
     {
@@ -284,8 +284,8 @@ export function evaluateCertificationStateMachine(
       detail: `Makerspace staging (${stockPct}%)`,
       status: statusForLinear('S1_STOCK_STAGED', stockPct),
       completionPct: stockPct,
-      x: 344,
-      y: 145,
+      x: 342,
+      y: 132,
       targetTab: 'MAKERSPACE',
     },
     {
@@ -295,8 +295,8 @@ export function evaluateCertificationStateMachine(
       detail: s2Detail,
       status: statusForLinear('S2_SHOP_FABRICATION', fabPct),
       completionPct: fabPct,
-      x: 576,
-      y: 145,
+      x: 574,
+      y: 132,
       targetTab: 'XR_CNC_LAB',
       targetBay: fabTargetBay,
     },
@@ -307,8 +307,8 @@ export function evaluateCertificationStateMachine(
       detail: s4Detail,
       status: statusForLinear('S4_ASSEMBLY_TEST_QA', qaPct),
       completionPct: qaPct,
-      x: 808,
-      y: 145,
+      x: 806,
+      y: 132,
       targetTab: qaTargetTab,
       targetBay: qaTargetBay,
     },
@@ -320,7 +320,7 @@ export function evaluateCertificationStateMachine(
       status: activeFaultReason ? 'FAULT' : 'UPCOMING',
       completionPct: activeFaultReason ? 0 : 100,
       x: 460,
-      y: 344,
+      y: 258,
       targetTab: faultTargetTab,
       targetBay: faultTargetBay,
     },
@@ -331,8 +331,8 @@ export function evaluateCertificationStateMachine(
       detail: readyToSign ? '0 critical faults · ready to sign' : 'Requires >=85% & 0 faults',
       status: statusForLinear('S5_READY_TO_SIGN', readyToSign ? 100 : 0),
       completionPct: readyToSign ? 100 : Math.min(95, circuit.completionPct),
-      x: 684,
-      y: 344,
+      x: 740,
+      y: 374,
       targetTab: 'CERTIFICATE',
     },
     {
@@ -342,8 +342,8 @@ export function evaluateCertificationStateMachine(
       detail: credSigned ? `Signed · ${credentialSchema}` : 'SHA-256 / W3C VC Target',
       status: credSigned ? 'PASSED' : currentStateId === 'S6_CREDENTIAL_VERIFIED' ? 'CURRENT' : 'UPCOMING',
       completionPct: credSigned ? 100 : 0,
-      x: 196,
-      y: 344,
+      x: 200,
+      y: 374,
       targetTab: 'CERTIFICATE',
     },
   ];
@@ -488,35 +488,40 @@ export function renderCertificationStateDiagramSvg(
       let ly = (from.y + to.y) / 2 - 12;
 
       if (tr.id === 'T4_5') {
-        d = `M ${from.x} ${from.y + 40} C ${from.x} 265, ${to.x + 25} 255, ${to.x + 20} ${to.y - 42}`;
-        lx = 774;
-        ly = 248;
+        d = `M ${from.x + 16} ${from.y + 36} Q 848 256 ${to.x + 48} ${to.y - 38}`;
+        lx = 816;
+        ly = 258;
       } else if (tr.id === 'T5_6') {
-        d = `M ${from.x - 86} ${from.y} L ${to.x + 92} ${to.y}`;
-        lx = 440;
-        ly = 398;
+        d = `M ${from.x - 82} ${from.y} L ${to.x + 86} ${to.y}`;
+        lx = 470;
+        ly = 374;
       } else if (tr.id === 'T2_FAULT') {
-        d = `M ${from.x - 16} ${from.y + 40} Q 520 250 ${to.x + 30} ${to.y - 42}`;
-        lx = 548;
-        ly = 238;
+        d = `M ${from.x - 8} ${from.y + 36} Q 545 198 ${to.x + 44} ${to.y - 36}`;
+        lx = 556;
+        ly = 198;
       } else if (tr.id === 'T4_FAULT') {
-        d = `M ${from.x - 56} ${from.y + 40} Q 625 256 ${to.x + 76} ${to.y - 34}`;
-        lx = 640;
-        ly = 266;
+        d = `M ${from.x - 46} ${from.y + 36} Q 668 212 ${to.x + 84} ${to.y - 12}`;
+        lx = 668;
+        ly = 212;
       } else if (tr.id === 'T_FAULT_RECOVER') {
-        d = `M ${from.x - 42} ${from.y - 42} Q 425 235 ${to.x - 55} ${to.y + 42}`;
-        lx = 398;
-        ly = 242;
+        d = `M ${from.x - 24} ${from.y - 36} Q 430 194 ${to.x - 58} ${to.y + 38}`;
+        lx = 420;
+        ly = 194;
       } else {
-        d = `M ${from.x + 88} ${from.y} L ${to.x - 92} ${to.y}`;
+        d = `M ${from.x + 82} ${from.y} L ${to.x - 86} ${to.y}`;
         lx = (from.x + to.x) / 2;
-        ly = from.y - 14;
+        ly = 80;
       }
 
       const dashed = tr.status === 'TRAVERSED' ? '' : 'stroke-dasharray="6 4"';
+      const topTick =
+        tr.id === 'T0_1' || tr.id === 'T1_2' || tr.id === 'T2_4'
+          ? `<line x1="${lx}" y1="${ly + 10}" x2="${lx}" y2="${from.y - 4}" stroke="${color}" stroke-width="1" opacity="0.65"/>`
+          : '';
       return `
         <path d="${d}" fill="none" stroke="${color}" stroke-width="${tr.status === 'TRAVERSED' || tr.status === 'FAULT_TRIPPED' ? 3 : 2.2}" ${dashed} marker-end="${marker}"/>
-        <rect x="${lx - 52}" y="${ly - 10}" width="104" height="18" rx="4" fill="#020617" stroke="${color}" stroke-width="0.9" opacity="0.92"/>
+        ${topTick}
+        <rect x="${lx - 52}" y="${ly - 10}" width="104" height="18" rx="4" fill="#020617" stroke="${color}" stroke-width="0.9" opacity="0.95"/>
         <text x="${lx}" y="${ly + 2}" text-anchor="middle" fill="${color}" font-family="monospace" font-size="9" font-weight="700">${escapeXml(tr.guardLabel)}</text>`;
     })
     .join('\n');
@@ -525,8 +530,8 @@ export function renderCertificationStateDiagramSvg(
     .map((n) => {
       const border = fsmNodeStroke(n.status);
       const fill = fsmNodeFill(n.status);
-      const w = 172;
-      const h = 76;
+      const w = 160;
+      const h = 68;
       return `
         <g>
           <rect x="${n.x - w / 2}" y="${n.y - h / 2}" width="${w}" height="${h}" rx="12" fill="${fill}" stroke="${border}" stroke-width="${n.status === 'CURRENT' || n.status === 'FAULT' ? 3 : 2}"/>
