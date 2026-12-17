@@ -73,6 +73,9 @@ export function CertificationHUD() {
   const toggleSheetDxfOverlayIn3d = useAppStore((s) => s.toggleSheetDxfOverlayIn3d);
   const showInstructorNpc = useAppStore((s) => s.showInstructorNpc);
   const toggleInstructorNpc = useAppStore((s) => s.toggleInstructorNpc);
+  const showVrCircuitBoard = useAppStore((s) => s.showVrCircuitBoard);
+  const toggleVrCircuitBoard = useAppStore((s) => s.toggleVrCircuitBoard);
+  const toggleCircuitOverlay = useAppStore((s) => s.toggleCircuitOverlay);
 
   const certMode = useAppStore((s) => s.certMode);
   const activeModule = useAppStore((s) => s.activeModule);
@@ -304,6 +307,27 @@ export function CertificationHUD() {
             >
               <Eye className="h-3.5 w-3.5" />
               DXF
+            </button>
+            <button
+              type="button"
+              onClick={toggleVrCircuitBoard}
+              className={`flex items-center gap-1 rounded-md border px-2 py-1.5 text-xs font-medium ${
+                showVrCircuitBoard
+                  ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
+                  : 'border-slate-700 bg-slate-900 text-slate-400'
+              }`}
+              title="Toggle In-World 3D / VR Project Circuit Progress Board"
+            >
+              <Network className="h-3.5 w-3.5" />
+              3D Circuit
+            </button>
+            <button
+              type="button"
+              onClick={toggleCircuitOverlay}
+              className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-amber-400 hover:text-amber-200"
+              title="Open Desktop Project Circuit & Completion Diagram"
+            >
+              % Map
             </button>
           </div>
 

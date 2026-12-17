@@ -19,6 +19,10 @@ import { ComponentDiagramsView } from './components/ComponentDiagramsView';
 import { CertificationHUD } from './components/CertificationHUD';
 import { CertificateView } from './components/CertificateView';
 import { DocumentationView } from './components/DocumentationView';
+import {
+  CircuitRibbonTrigger,
+  ProjectCircuitOverlayDrawer,
+} from './components/ProjectCircuitDiagram';
 import { CommunityPlannerScene } from './scenes/CommunityPlannerScene';
 import { RobotConfiguratorScene } from './scenes/RobotConfiguratorScene';
 import { MakerspaceFacilityScene } from './scenes/MakerspaceFacilityScene';
@@ -224,16 +228,19 @@ export function App() {
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            handleJumpToStage(workflow.nextAction.targetTab, workflow.nextAction.targetBay)
-          }
-          className="flex items-center gap-1 rounded-md bg-amber-500 px-2.5 py-1 font-mono text-[10px] font-bold text-slate-950 transition hover:bg-amber-400"
-        >
-          <span>Next: {workflow.nextAction.label}</span>
-          <ArrowRight className="h-3 w-3" />
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <CircuitRibbonTrigger />
+          <button
+            type="button"
+            onClick={() =>
+              handleJumpToStage(workflow.nextAction.targetTab, workflow.nextAction.targetBay)
+            }
+            className="flex items-center gap-1 rounded-md bg-amber-500 px-2.5 py-1 font-mono text-[10px] font-bold text-slate-950 transition hover:bg-amber-400"
+          >
+            <span>Next: {workflow.nextAction.label}</span>
+            <ArrowRight className="h-3 w-3" />
+          </button>
+        </div>
       </div>
 
       {/* Main Content Stage */}
@@ -282,6 +289,7 @@ export function App() {
 
         {activeTab === 'DOCS' && <DocumentationView />}
       </main>
+      <ProjectCircuitOverlayDrawer />
     </div>
   );
 }

@@ -51,6 +51,18 @@ Every parametric cut list, 2.5D CNC router G-code toolpath, laser/plasma toolpat
 | **Bay 8 (H₂)** | **ASTM A706 Rebar + H₂-Electric Hybrid + 4-DOF Arm (`$8,780`)** | https://jasonsprouse.github.io/wikihouse-cnc-xr/?tab=XR_CNC_LAB&bay=REBAR_H2_ARM&robot=RBT_REBAR_H2_ARM&powertrain=H2_HYBRID |
 | **Bay 8 (Batt)** | **ASTM A706 Rebar + 4-DOF Arm Battery-Only Mode (`$3,200`)** | https://jasonsprouse.github.io/wikihouse-cnc-xr/?tab=XR_CNC_LAB&bay=REBAR_H2_ARM&robot=RBT_REBAR_H2_ARM&powertrain=BATTERY_ONLY |
 
+### Live Project Circuit % & Certification State-Change (FSM) Deep Links (Desktop + VR Headset)
+
+| View | Scope | Live Link |
+| :--- | :--- | :--- |
+| **Circuit %** | **WikiHouse Build Circuit & Completion %** | https://jasonsprouse.github.io/wikihouse-cnc-xr/?circuit=WIKIHOUSE&view=CIRCUIT |
+| **Circuit %** | **Modular Robot Build Circuit & Completion %** | https://jasonsprouse.github.io/wikihouse-cnc-xr/?circuit=ROBOT&view=CIRCUIT&robot=RBT_REBAR_H2_ARM |
+| **Circuit %** | **Combined 8-Bay Microfactory Circuit %** | https://jasonsprouse.github.io/wikihouse-cnc-xr/?circuit=COMBINED&view=CIRCUIT |
+| **State FSM** | **WikiHouse Certification State-Change Diagram** | https://jasonsprouse.github.io/wikihouse-cnc-xr/?circuit=WIKIHOUSE&view=STATE_MACHINE |
+| **State FSM** | **Rebar H₂ Robot Dog Certification State-Change Diagram** | https://jasonsprouse.github.io/wikihouse-cnc-xr/?circuit=ROBOT&view=STATE_MACHINE&robot=RBT_REBAR_H2_ARM |
+| **State FSM** | **DIY Birch Quadruped Certification State-Change Diagram** | https://jasonsprouse.github.io/wikihouse-cnc-xr/?circuit=ROBOT&view=STATE_MACHINE&robot=RBT_BIRCH_DOG |
+| **State FSM** | **Combined Microfactory Certification State-Change Diagram** | https://jasonsprouse.github.io/wikihouse-cnc-xr/?circuit=COMBINED&view=STATE_MACHINE |
+
 ---
 
 ## Unified 7-Stage Production & Certification Workflow

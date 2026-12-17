@@ -5,7 +5,9 @@ import type { PowertrainMode, RobotDesignId } from '../domain/robotics/types';
 import { WIKIHOUSE_DESIGNS, type WikiHouseDesignId } from '../domain/skylark/presets';
 import {
   useAppStore,
+  type CircuitViewMode,
   type CutListDiscipline,
+  type ProjectCircuitScope,
   type WorkspaceTab,
 } from '../state/useAppStore';
 
@@ -44,6 +46,8 @@ const VALID_DISCIPLINES = new Set<CutListDiscipline>([
 const VALID_HOUSES = new Set<WikiHouseDesignId>(WIKIHOUSE_DESIGNS.map((d) => d.id));
 const VALID_ROBOTS = new Set<RobotDesignId>(ROBOT_DESIGNS.map((d) => d.id));
 const VALID_DIAGRAMS = new Set<OperationalDiagramId>(OPERATIONAL_DIAGRAMS.map((d) => d.id));
+const VALID_CIRCUITS = new Set<ProjectCircuitScope>(['WIKIHOUSE', 'ROBOT', 'COMBINED']);
+const VALID_CIRCUIT_VIEWS = new Set<CircuitViewMode>(['CIRCUIT', 'STATE_MACHINE']);
 
 export interface ParsedDeepLink {
   tab?: WorkspaceTab;
@@ -53,6 +57,8 @@ export interface ParsedDeepLink {
   powertrain?: PowertrainMode;
   diagram?: OperationalDiagramId;
   discipline?: CutListDiscipline;
+  circuit?: ProjectCircuitScope;
+  view?: CircuitViewMode;
 }
 
 export function parseDeepLinkParams(search: string): ParsedDeepLink {
@@ -94,6 +100,16 @@ export function parseDeepLinkParams(search: string): ParsedDeepLink {
     result.discipline = disciplineRaw;
   }
 
+  const circuitRaw = params.get('circuit')?.toUpperCase() as ProjectCircuitScope | undefined;
+  if (circuitRaw && VALID_CIRCUITS.has(circuitRaw)) {
+    result.circuit = circuitRaw;
+  }
+
+  const viewRaw = params.get('view')?.toUpperCase() as CircuitViewMode | undefined;
+  if (viewRaw && VALID_CIRCUIT_VIEWS.has(viewRaw)) {
+    result.view = viewRaw;
+  }
+
   return result;
 }
 
@@ -115,6 +131,15 @@ export function applyDeepLinkFromSearch(search: string): ParsedDeepLink {
   }
   if (parsed.discipline) {
     state.setActiveCutListDiscipline(parsed.discipline);
+  }
+  if (parsed.view) {
+    state.setCircuitViewMode(parsed.view);
+  }
+  if (parsed.circuit) {
+    state.setActiveCircuitScope(parsed.circuit);
+    state.setShowCircuitOverlay(true);
+  } else if (parsed.view) {
+    state.setShowCircuitOverlay(true);
   }
 
   if (parsed.bay) {

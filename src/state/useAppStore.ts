@@ -96,10 +96,28 @@ import {
   type UnifiedWorkflowState,
   type WorkspaceTab,
 } from '../domain/workflow/unifiedPipeline';
+import {
+  evaluateCertificationStateMachine,
+  type CertificationStateMachineModel,
+} from '../domain/workflow/certificationStateMachine';
+import {
+  evaluateProjectCircuit,
+  type ProjectCircuitModel,
+  type ProjectCircuitScope,
+} from '../domain/workflow/projectCircuit';
 import type { XrStationAnchor } from '../xr/xrStore';
 import type { OperationalDiagramId } from '../domain/diagrams/componentDiagrams';
 
-export type { WorkspaceTab, StockChecklistState, UnifiedWorkflowState };
+export type CircuitViewMode = 'CIRCUIT' | 'STATE_MACHINE';
+
+export type {
+  WorkspaceTab,
+  StockChecklistState,
+  UnifiedWorkflowState,
+  ProjectCircuitModel,
+  ProjectCircuitScope,
+  CertificationStateMachineModel,
+};
 
 export type CutListDiscipline =
   | 'WOOD_CNC'
@@ -281,6 +299,15 @@ export interface AppState {
   setActiveTab: (tab: WorkspaceTab) => void;
   activeDiagramId: OperationalDiagramId;
   setActiveDiagramId: (id: OperationalDiagramId) => void;
+  activeCircuitScope: ProjectCircuitScope;
+  setActiveCircuitScope: (scope: ProjectCircuitScope) => void;
+  circuitViewMode: CircuitViewMode;
+  setCircuitViewMode: (mode: CircuitViewMode) => void;
+  showCircuitOverlay: boolean;
+  toggleCircuitOverlay: () => void;
+  setShowCircuitOverlay: (open: boolean) => void;
+  showVrCircuitBoard: boolean;
+  toggleVrCircuitBoard: () => void;
 
   // Community Planner & WikiHouse Designs
   activeWikihouseDesignId: WikiHouseDesignId;
@@ -537,6 +564,8 @@ export interface AppState {
   getScoreBreakdown: () => ModuleScoreBreakdown;
   getAllBayBadges: () => BayBadgeScore[];
   getUnifiedWorkflow: () => UnifiedWorkflowState;
+  getProjectCircuit: (scope?: ProjectCircuitScope) => ProjectCircuitModel;
+  getCertificationStateMachine: (scope?: ProjectCircuitScope) => CertificationStateMachineModel;
   verifyOfflineProof: (jsonText: string) => Promise<AnyCredentialVerificationResult>;
   startTrainingMode: () => void;
   startProctoredExam: () => void;
@@ -615,6 +644,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   setActiveTab: (tab) => set({ activeTab: tab }),
   activeDiagramId: 'CHASSIS_REBAR_TRUSS',
   setActiveDiagramId: (id) => set({ activeDiagramId: id }),
+  activeCircuitScope: 'COMBINED',
+  setActiveCircuitScope: (scope) => set({ activeCircuitScope: scope }),
+  circuitViewMode: 'CIRCUIT',
+  setCircuitViewMode: (mode) => set({ circuitViewMode: mode }),
+  showCircuitOverlay: false,
+  toggleCircuitOverlay: () => set((s) => ({ showCircuitOverlay: !s.showCircuitOverlay })),
+  setShowCircuitOverlay: (open) => set({ showCircuitOverlay: open }),
+  showVrCircuitBoard: true,
+  toggleVrCircuitBoard: () => set((s) => ({ showVrCircuitBoard: !s.showVrCircuitBoard })),
 
   activeWikihouseDesignId: 'WH_TOWNHOUSE_M',
   community: initialCommunity,
@@ -2748,6 +2786,50 @@ export const useAppStore = create<AppState>((set, get) => ({
       hasIssuedCredential: Boolean(s.issuedCertificate && s.issuedMasterCredential && s.issuedRobotPassport),
       hasExportedShopPacket: s.hasExportedShopPacket,
     });
+  },
+
+  getProjectCircuit: (scope) => {
+    const s = get();
+    const targetScope = scope ?? s.activeCircuitScope;
+    const badges = s.getAllBayBadges();
+    return evaluateProjectCircuit(
+      {
+        activeWikihouseDesignId: s.activeWikihouseDesignId,
+        activeRobotDesignId: s.activeRobotDesignId,
+        robotFleet: s.robotFleet,
+        cutList: s.cutList,
+        stockChecklist: s.stockChecklist,
+        badges,
+        rebarH2ArmCert: s.rebarH2ArmCert,
+        hasExportedShopPacket: s.hasExportedShopPacket,
+        hasSignedWikihouseCert: Boolean(s.issuedCertificate),
+        hasSignedMasterCert: Boolean(s.issuedMasterCredential),
+        hasSignedRobotPassport: Boolean(s.issuedRobotPassport),
+      },
+      targetScope
+    );
+  },
+
+  getCertificationStateMachine: (scope) => {
+    const s = get();
+    const targetScope = scope ?? s.activeCircuitScope;
+    const badges = s.getAllBayBadges();
+    return evaluateCertificationStateMachine(
+      {
+        activeWikihouseDesignId: s.activeWikihouseDesignId,
+        activeRobotDesignId: s.activeRobotDesignId,
+        robotFleet: s.robotFleet,
+        cutList: s.cutList,
+        stockChecklist: s.stockChecklist,
+        badges,
+        rebarH2ArmCert: s.rebarH2ArmCert,
+        hasExportedShopPacket: s.hasExportedShopPacket,
+        hasSignedWikihouseCert: Boolean(s.issuedCertificate),
+        hasSignedMasterCert: Boolean(s.issuedMasterCredential),
+        hasSignedRobotPassport: Boolean(s.issuedRobotPassport),
+      },
+      targetScope
+    );
   },
 
   verifyOfflineProof: (jsonText) => verifyAnyCredentialProof(jsonText),

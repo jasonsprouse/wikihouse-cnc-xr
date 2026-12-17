@@ -13,6 +13,7 @@ import { generateShopFloorPacketMarkdown } from '../domain/exporters/shopPacketE
 import { getCertificateInstructorGuidance } from '../domain/instructor/npcGuide';
 import { useAppStore } from '../state/useAppStore';
 import { InstructorGuidanceBanner } from './InstructorGuidanceBanner';
+import { ProjectCircuitPanel } from './ProjectCircuitDiagram';
 
 export function CertificateView() {
   const issuedCertificate = useAppStore((s) => s.issuedCertificate);
@@ -83,6 +84,7 @@ export function CertificateView() {
     <div className="h-full overflow-y-auto bg-slate-950 p-6">
       <div className="mx-auto max-w-6xl space-y-6">
         <InstructorGuidanceBanner guidance={guidance} />
+        <ProjectCircuitPanel />
 
         {/* Header Actions */}
         <div className="flex flex-wrap items-center justify-between gap-4">

@@ -4,6 +4,7 @@ import { Grid, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { CanvasLabelSprite } from './CanvasSign';
 import { InstructorNpc } from './InstructorNpc';
+import { ProjectCircuitBoard3D } from './ProjectCircuitBoard3D';
 import { getCommunityInstructorGuidance } from '../domain/instructor/npcGuide';
 import {
   SHEET_MATERIAL_SPECS,
@@ -375,6 +376,13 @@ export function CommunityPlannerScene() {
           scale={2.0}
           boardOffset={[0, 2.35, 0]}
           visible={showInstructorNpc}
+        />
+
+        <ProjectCircuitBoard3D
+          position={[-6.4, 2.9, 9.8]}
+          rotation={[0, 0.38, 0]}
+          scale={2.15}
+          defaultScope="WIKIHOUSE"
         />
 
         <OrbitControls makeDefault maxPolarAngle={Math.PI / 2 - 0.05} minDistance={6} maxDistance={48} />

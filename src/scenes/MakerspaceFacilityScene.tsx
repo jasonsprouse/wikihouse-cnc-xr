@@ -4,6 +4,7 @@ import { Grid, OrbitControls } from '@react-three/drei';
 import { useAppStore } from '../state/useAppStore';
 import { CanvasLabelSprite } from './CanvasSign';
 import { InstructorNpc } from './InstructorNpc';
+import { ProjectCircuitBoard3D } from './ProjectCircuitBoard3D';
 import { getFacilityInstructorGuidance } from '../domain/instructor/npcGuide';
 import type { FabricationBayId } from '../domain/makerspace/types';
 
@@ -330,6 +331,12 @@ export function MakerspaceFacilityScene() {
           scale={1.85}
           boardOffset={[0, 2.35, 0]}
           visible={showInstructorNpc}
+        />
+        <ProjectCircuitBoard3D
+          position={[-7.0, 2.75, 5.8]}
+          rotation={[0, 0.45, 0]}
+          scale={2.1}
+          defaultScope="COMBINED"
         />
         <OrbitControls makeDefault maxPolarAngle={Math.PI / 2 - 0.05} minDistance={8} maxDistance={40} />
       </Canvas>

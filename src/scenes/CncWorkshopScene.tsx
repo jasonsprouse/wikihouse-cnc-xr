@@ -11,6 +11,7 @@ import {
   getZoningInstructorGuidance,
 } from '../domain/instructor/npcGuide';
 import { InstructorNpc } from './InstructorNpc';
+import { VrSpatialCircuitBoard } from './ProjectCircuitBoard3D';
 import { CNCRouterRig } from './workshop/CNCRouterRig';
 import { WeldingBayRig } from './workshop/WeldingBayRig';
 import { LaserBayRig } from './workshop/LaserBayRig';
@@ -152,6 +153,8 @@ export function CncWorkshopScene() {
           {activeCertBay === 'ROBOT_ASSEMBLY' && <RobotAssemblyBayRig />}
           {activeCertBay === 'ROBOT_TESTING' && <RobotTestCellRig />}
           {activeCertBay === 'REBAR_H2_ARM' && <RebarH2ArmBayRig />}
+
+          <VrSpatialCircuitBoard activeBay={activeCertBay} originPos={originPos} />
 
           <CameraAnchorRig />
         </XR>

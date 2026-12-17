@@ -41,4 +41,13 @@ describe('URL Deep-Link Routing', () => {
     expect(s.activeWikihouseDesignId).toBe('WH_MICRO_STUDIO_XXXS');
     expect(s.activeCutListDiscipline).toBe('ROBOT_COTS');
   });
+
+  it('opens per-project Certification State-Change Diagram directly from URL', () => {
+    applyDeepLinkFromSearch('?circuit=ROBOT&view=STATE_MACHINE&robot=RBT_REBAR_H2_ARM');
+    const s = useAppStore.getState();
+    expect(s.activeCircuitScope).toBe('ROBOT');
+    expect(s.circuitViewMode).toBe('STATE_MACHINE');
+    expect(s.showCircuitOverlay).toBe(true);
+    expect(s.activeRobotDesignId).toBe('RBT_REBAR_H2_ARM');
+  });
 });

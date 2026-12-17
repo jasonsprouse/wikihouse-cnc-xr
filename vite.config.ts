@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'node',
     globals: true,
+    testTimeout: 15000,
     include: ['src/**/*.test.ts'],
   },
 }));

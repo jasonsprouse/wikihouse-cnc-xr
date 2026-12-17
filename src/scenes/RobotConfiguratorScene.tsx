@@ -7,6 +7,7 @@ import { CHASSIS_MATERIALS, ROBOT_BASES, ROBOT_PAYLOADS } from '../domain/roboti
 import { useAppStore } from '../state/useAppStore';
 import { CanvasLabelSprite } from './CanvasSign';
 import { InstructorNpc } from './InstructorNpc';
+import { ProjectCircuitBoard3D } from './ProjectCircuitBoard3D';
 import { ModularRobotMesh } from './robotics/ModularRobotMesh';
 
 function RobotTurntableContent() {
@@ -133,6 +134,14 @@ function RobotTurntableContent() {
         scale={1.08}
         boardOffset={[0, 2.28, 0]}
         visible={showInstructorNpc}
+      />
+
+      {/* Live Modular Robot Project Circuit & Completion % Board */}
+      <ProjectCircuitBoard3D
+        position={[-2.15, 1.48, -0.82]}
+        rotation={[0, 0.56, 0]}
+        scale={0.86}
+        defaultScope="ROBOT"
       />
     </group>
   );
