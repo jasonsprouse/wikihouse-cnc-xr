@@ -5,9 +5,92 @@
 [![Certification Manual](https://img.shields.io/badge/BUILD_%26_CERT_MANUAL-CERTIFICATION__AND__BUILDS.md-06b6d4?style=for-the-badge&logo=markdown)](https://github.com/jasonsprouse/wikihouse-cnc-xr/blob/main/docs/CERTIFICATION_AND_BUILDS.md)
 [![WikiHouse Open System](https://img.shields.io/badge/WIKIHOUSE-wikihouse.cc-10b981?style=for-the-badge)](https://www.wikihouse.cc/)
 
-`wikihouse-cnc-xr` is a self-contained browser and WebXR microfactory planning, CAD/CAM nesting, modular robotic assembly, safety certification, and shop-floor packet generation application built with React 19, TypeScript, Three.js / React Three Fiber (`@react-three/xr` v6), Zustand, and Vite.
+`wikihouse-cnc-xr` is a self-contained browser and WebXR microfactory planning, CAD/CAM nesting, modular robotic assembly, safety certification, and shop-floor packet generation platform built with React 19, TypeScript, Three.js / React Three Fiber (`@react-three/xr` v6), Zustand, and Vite.
 
-Every parametric cut list, 2.5D CNC router G-code toolpath, laser/plasma toolpath, labeled 2D/1D cut sheet SVG, operational component schematic, SHA-256 credential, and shop-floor fabrication packet runs **100% locally in the browser** with zero connections to external machine controllers or remote services.
+Every parametric cut list, 2.5D CNC router G-code toolpath, laser/plasma toolpath, labeled 2D/1D cut sheet SVG, operational component schematic, live project circuit/state diagram, SHA-256 credential, and shop-floor fabrication packet runs **100% locally in the browser** with zero connections to external machine controllers or remote services.
+
+---
+
+## Quick Start & How to Use the Software
+
+### Option A — Launch Live in Your Browser or VR Headset (Zero Install)
+- **Open directly:** https://jasonsprouse.github.io/wikihouse-cnc-xr/
+- Works on **Desktop Chrome / Edge / Firefox** and directly inside **Meta Quest Browser** or **Apple Vision Pro Safari** (click **Enter VR** or **Enter AR/MR** in Tab `06 WebXR Build & Cert`).
+
+### Option B — Run Locally (Requires Node.js 22+)
+```bash
+git clone https://github.com/jasonsprouse/wikihouse-cnc-xr.git
+cd wikihouse-cnc-xr
+npm install
+
+# Desktop local dev server (http://localhost:5173)
+npm run dev
+
+# HTTPS dev server (required for WebXR VR headsets over LAN)
+npm run dev:https
+
+# Verify unit/integration tests and production build
+npm run test
+npm run build
+```
+
+### 8-Step Operator Walkthrough
+1. **`01 Community Plan`** — Choose one of **5 WikiHouse sizes** (`WH-XXXS` → `WH-L`) or a multi-house community preset, click any house in 3D to edit spans/roofs/materials, and inspect internal cassettes with **X-Ray**.
+2. **`02 Modular Robots`** — Choose one of **5 modular robot designs** (`RBT-01` → `RBT-05`), scrub **Exploded View**, and toggle **Battery-Only (`$3,200`)** vs **H₂-Hybrid (`$8,780`)** for the welded ASTM A706 rebar 4-DOF arm robot dog.
+3. **`03 Makerspace & Stock`** — Verify NFPA 51B hot-work separation (≥ 11 m wood-to-weld distance, fire-rated partition, separate dust & spark extraction, ESD bench, ISO test-cell interlock) and check off all **3 raw stock staging lots**.
+4. **`04 Cut Lists & Packets`** — Inspect all 5 shop disciplines (Wood CNC, Laser, Welding/Rebar, Machining, Robot COTS/H₂ BOM) and download metric G-code (`.nc`), labeled cut sheets (`.svg`), R12 DXFs, BOM CSVs, and Shop-Floor Packets (`.md` / `.json`).
+5. **`05 Component Diagrams`** — Explore all **7 interactive engineering schematics** with clickable callouts, engineering specs, safety gates, and `.svg` downloads.
+6. **`06 WebXR Build & Cert`** — Follow the **FORGE-01 Instructor NPC** and the in-world **3D/VR Holographic Circuit & State-Machine Board** across **Bays 1–8**. Inside a VR headset, point your controller/hand ray at the board's bottom tactile pads (`WH %`, `RBT %`, `ALL %`, `VIEW: % / FSM`, `NEXT >`).
+7. **Live Project Circuit % & Certification State-Change Diagram** — Click `WH %`, `RBT %`, `Circuit`, or `State FSM` in the top ribbon (or inside Tab `07`) to track granular completion `%` and state transitions for each house and robot build, click any node to jump straight to that station, or export `.svg`.
+8. **`07 Credentials` & `08 Docs`** — Sign and offline-verify SHA-256 certificates and Robot Build Passports, and read the full in-app certification manual.
+
+---
+
+## How Virtual Training & Certification Works
+
+Before an operator touches live CNC routers, Class 4 lasers, MIG/TIG welders, 48V LiFePO₄ battery buses, autonomous robot test cells, or 300-bar hydrogen fuel-cell systems, they complete guided **Training Mode** and **Proctored Exam Mode** across all **8 virtual shop bays**.
+
+### Passing Standard & Zero-Tolerance Safety Traps
+- **Pass Threshold:** Every bay requires **≥ 85% score** AND **0 critical safety faults**.
+- **Planted Real-World Safety Traps:** Each bay actively injects realistic shop hazards and measurement traps. Triggering an unsafe shortcut or missing a defect transitions the build into **`S3_SAFETY_LOCKOUT`** until the operator remediates the hazard and resets cleanly:
+
+| Bay | Certification Station | Mandatory Safety Traps & Verification Checks |
+| :--- | :--- | :--- |
+| **Bay 1** | **NFPA 51B Hot-Work Zoning** | ≥ 11 m wood-to-weld separation, 2-hr fire-rated wall, separate wood-dust & metal-spark ducts, ESD bench, ISO test-cell interlock |
+| **Bay 2** | **2.5D Wood CNC Routing** | Reject loose-gloves entanglement trap, spoilboard/vacuum seal, collet torque, 7-layer Skylark DXF CAM audit, vacuum-leak & chatter recovery, ±0.25 mm Caliper QA |
+| **Bay 3** | **MIG/TIG Structural Welding** | Welding PPE, curtain closed, wood dust cleared, 19–22 V / 14–18 L/min shielding gas window, gas-starvation & burn-through recovery, weld QA |
+| **Bay 4** | **Fiber / CO₂ Laser Cutting** | Laser goggles, lid interlock, **reject planted PVC vinyl chlorine-gas trap**, fume extraction & assist gas, flare recovery, kerf QA |
+| **Bay 5** | **CNC Mill & Engine Lathe** | **Remove chuck key before spindle start**, reject loose-gloves trap, flood coolant on 4140 steel, overload recovery, ±0.05 mm micrometer QA |
+| **Bay 6** | **ESD Robot Assembly Bench** | ESD strap & mat grounded, **remove metal jewelry before 48V work**, 28 N·m hub torque audit, 50 Ω pre-charge resistor, 60 Ω CAN-FD termination, reject planted 0.4 MΩ pinched-harness insulation trap |
+| **Bay 7** | **ISO 3691-4 / 15066 Test Cell** | Light-curtain gate closed, 3-position dead-man switch, speed ≤ 1.2 m/s, pedestrian-cone / wheel-stall / CAN-watchdog fault drills, stopping distance ≤ 0.50 m |
+| **Bay 8** | **ASTM A706 Rebar + H₂ + 4-DOF Arm** | **Reject brittle ASTM A615 rebar** (require ASTM A706), **reject solid roof over H₂ bay** (enforce open-top ventilation), verify **independent STM32/ESP32 hardware loop** cuts NC H₂ solenoid & 48V 100A contactor on H₂ leak, stack over-temp, and dual-channel E-stop while bypassing ROS 2 OS |
+
+### Certification State-Change Machine (Per House & Per Robot Build)
+
+Every WikiHouse structure (`WH-XXXS`–`WH-L`) and modular robot (`RBT-01`–`RBT-05`) runs its own deterministic certification state machine, rendered live on both Desktop SVG and the VR Headset 3D Board:
+
+```mermaid
+stateDiagram-v2
+    [*] --> S0_DESIGN_LOCKED
+    S0_DESIGN_LOCKED --> S1_STOCK_STAGED : 0 spec errors
+    S1_STOCK_STAGED --> S2_SHOP_FABRICATION : stock 100%
+    S2_SHOP_FABRICATION --> S4_ASSEMBLY_TEST_QA : fab >= 85%
+    S4_ASSEMBLY_TEST_QA --> S5_READY_TO_SIGN : QA & test pass
+    S5_READY_TO_SIGN --> S6_CREDENTIAL_VERIFIED : sign SHA-256
+
+    S2_SHOP_FABRICATION --> S3_SAFETY_LOCKOUT : safety trap / fault
+    S4_ASSEMBLY_TEST_QA --> S3_SAFETY_LOCKOUT : A615 / Solid Roof / H2 Leak / E-Stop
+    S3_SAFETY_LOCKOUT --> S2_SHOP_FABRICATION : remediate & reset
+    S6_CREDENTIAL_VERIFIED --> [*]
+```
+
+### Verifiable Credentials & Digital Identity Path
+Upon completing the required bays with ≥ 85% and 0 critical safety faults, Tab `07 Credentials` signs and exports **three offline-verifiable SHA-256 credential schemas** (with built-in tamper detection in the Offline Verifier):
+1. **`wikihouse-cnc-cert/1.0`** — Certified WikiHouse Skylark CNC Operator Certificate
+2. **`wikihouse-makerspace-master/1.0`** — 8-Bay Multi-Discipline Microfactory Master Credential
+3. **`wikihouse-modular-robot-passport/1.0`** — Modular Robot Build Passport (SVG + signed JSON capturing chassis material, Battery-Only vs H₂-Hybrid mode, ASTM A706 / Open-Top ventilation compliance, stopping distance, and BMS delta)
+
+> **Verified Identity Roadmap:** These deterministic credential payloads are structured to bridge directly into person-bound **W3C Ed25519 Verifiable Credentials** and `did:gfp:*` Digital Identities (e.g., inside `goodfaith-nx`) to certify operators who have completed virtual house-building and robotics training.
 
 ---
 
@@ -127,32 +210,6 @@ Available interactively inside the **05 Component Diagrams** view (`src/domain/d
   1. Reject standard **ASTM A615** rebar; require weldable **ASTM A706**.
   2. Reject any **solid enclosed roof** over the fuel-cell bay; enforce **Open-Top Ventilated** natural upward hydrogen venting.
   3. Verify the **STM32/ESP32 hardware safety loop** cuts both the **12V/24V NC H₂ solenoid valve** and **48V 100A main contactor** on H₂ leak, stack over-temp, and dual-channel E-stop while bypassing the main ROS 2 OS.
-
----
-
-## Quick Start & Local Development
-
-Requires **Node.js 22+** and **npm**.
-
-```bash
-# Install dependencies
-npm install
-
-# Start local development server (http://localhost:5173)
-npm run dev
-
-# Start HTTPS server (required for WebXR headset testing on LAN)
-npm run dev:https
-
-# Run full unit & integration test suite (Vitest)
-npm run test
-
-# Type-check and build production bundle (tsc --noEmit && vite build)
-npm run build
-
-# Preview production bundle locally
-npm run preview
-```
 
 ---
 
