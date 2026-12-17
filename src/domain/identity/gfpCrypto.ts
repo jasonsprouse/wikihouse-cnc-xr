@@ -56,9 +56,6 @@ export function randomHex(byteCount = 16): string {
 }
 
 export function base64Encode(bytes: Uint8Array): string {
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(bytes).toString('base64');
-  }
   let binary = '';
   for (let i = 0; i < bytes.length; i += 1) {
     binary += String.fromCharCode(bytes[i]);
@@ -68,10 +65,6 @@ export function base64Encode(bytes: Uint8Array): string {
 
 export function base64Decode(b64: string): Uint8Array<ArrayBuffer> {
   const clean = b64.replace(/\s+/g, '');
-  if (typeof Buffer !== 'undefined') {
-    const raw = Buffer.from(clean, 'base64');
-    return toStrictUint8Array(raw);
-  }
   const binary = globalThis.atob(clean);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
