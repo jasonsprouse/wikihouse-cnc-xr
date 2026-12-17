@@ -1,0 +1,131 @@
+import { OPERATIONAL_DIAGRAMS, type OperationalDiagramId } from '../domain/diagrams/componentDiagrams';
+import type { FabricationBayId } from '../domain/makerspace/types';
+import { ROBOT_DESIGNS } from '../domain/robotics/robotCatalog';
+import type { PowertrainMode, RobotDesignId } from '../domain/robotics/types';
+import { WIKIHOUSE_DESIGNS, type WikiHouseDesignId } from '../domain/skylark/presets';
+import {
+  useAppStore,
+  type CutListDiscipline,
+  type WorkspaceTab,
+} from '../state/useAppStore';
+
+const VALID_TABS = new Set<WorkspaceTab>([
+  'COMMUNITY',
+  'ROBOT_DESIGN',
+  'MAKERSPACE',
+  'CUTLIST',
+  'DIAGRAMS',
+  'XR_CNC_LAB',
+  'CERTIFICATE',
+  'DOCS',
+]);
+
+const VALID_BAYS = new Set<FabricationBayId>([
+  'ZONING_SAFETY',
+  'WOOD_CNC',
+  'WELDING',
+  'LASER',
+  'MACHINING',
+  'ROBOT_ASSEMBLY',
+  'ROBOT_TESTING',
+  'REBAR_H2_ARM',
+]);
+
+const VALID_POWERTRAINS = new Set<PowertrainMode>(['BATTERY_ONLY', 'H2_HYBRID']);
+
+const VALID_DISCIPLINES = new Set<CutListDiscipline>([
+  'WOOD_CNC',
+  'LASER',
+  'WELDING',
+  'MACHINING',
+  'ROBOT_COTS',
+]);
+
+const VALID_HOUSES = new Set<WikiHouseDesignId>(WIKIHOUSE_DESIGNS.map((d) => d.id));
+const VALID_ROBOTS = new Set<RobotDesignId>(ROBOT_DESIGNS.map((d) => d.id));
+const VALID_DIAGRAMS = new Set<OperationalDiagramId>(OPERATIONAL_DIAGRAMS.map((d) => d.id));
+
+export interface ParsedDeepLink {
+  tab?: WorkspaceTab;
+  bay?: FabricationBayId;
+  house?: WikiHouseDesignId;
+  robot?: RobotDesignId;
+  powertrain?: PowertrainMode;
+  diagram?: OperationalDiagramId;
+  discipline?: CutListDiscipline;
+}
+
+export function parseDeepLinkParams(search: string): ParsedDeepLink {
+  const params = new URLSearchParams(search);
+  const result: ParsedDeepLink = {};
+
+  const tabRaw = params.get('tab')?.toUpperCase() as WorkspaceTab | undefined;
+  if (tabRaw && VALID_TABS.has(tabRaw)) {
+    result.tab = tabRaw;
+  }
+
+  const bayRaw = params.get('bay')?.toUpperCase() as FabricationBayId | undefined;
+  if (bayRaw && VALID_BAYS.has(bayRaw)) {
+    result.bay = bayRaw;
+  }
+
+  const houseRaw = params.get('house')?.toUpperCase() as WikiHouseDesignId | undefined;
+  if (houseRaw && VALID_HOUSES.has(houseRaw)) {
+    result.house = houseRaw;
+  }
+
+  const robotRaw = params.get('robot')?.toUpperCase() as RobotDesignId | undefined;
+  if (robotRaw && VALID_ROBOTS.has(robotRaw)) {
+    result.robot = robotRaw;
+  }
+
+  const powertrainRaw = params.get('powertrain')?.toUpperCase() as PowertrainMode | undefined;
+  if (powertrainRaw && VALID_POWERTRAINS.has(powertrainRaw)) {
+    result.powertrain = powertrainRaw;
+  }
+
+  const diagramRaw = params.get('diagram')?.toUpperCase() as OperationalDiagramId | undefined;
+  if (diagramRaw && VALID_DIAGRAMS.has(diagramRaw)) {
+    result.diagram = diagramRaw;
+  }
+
+  const disciplineRaw = params.get('discipline')?.toUpperCase() as CutListDiscipline | undefined;
+  if (disciplineRaw && VALID_DISCIPLINES.has(disciplineRaw)) {
+    result.discipline = disciplineRaw;
+  }
+
+  return result;
+}
+
+export function applyDeepLinkFromSearch(search: string): ParsedDeepLink {
+  const parsed = parseDeepLinkParams(search);
+  const state = useAppStore.getState();
+
+  if (parsed.house) {
+    state.selectWikihouseDesign(parsed.house);
+  }
+  if (parsed.robot) {
+    state.selectRobotDesign(parsed.robot);
+  }
+  if (parsed.powertrain) {
+    state.setRebarH2PowertrainMode(parsed.powertrain);
+  }
+  if (parsed.diagram) {
+    state.setActiveDiagramId(parsed.diagram);
+  }
+  if (parsed.discipline) {
+    state.setActiveCutListDiscipline(parsed.discipline);
+  }
+
+  if (parsed.bay) {
+    state.openBayInXrLab(parsed.bay);
+  } else if (parsed.tab) {
+    state.setActiveTab(parsed.tab);
+  } else if (parsed.diagram) {
+    state.setActiveTab('DIAGRAMS');
+  } else if (parsed.discipline) {
+    state.setActiveTab('CUTLIST');
+  }
+
+  return parsed;
+}
