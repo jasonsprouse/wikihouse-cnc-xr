@@ -147,10 +147,32 @@ function RobotTurntableContent() {
   );
 }
 
+function supportsWebGL(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+  } catch {
+    return false;
+  }
+}
+
 export function RobotConfiguratorScene() {
+  if (!supportsWebGL()) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-slate-950 font-mono text-xs text-slate-400">
+        WebGL is unavailable in this browser context. Use the Diagrams or Docs tabs to inspect specs.
+      </div>
+    );
+  }
   return (
     <div className="relative h-full w-full bg-slate-950">
-      <Canvas shadows camera={{ position: [1.85, 2.05, 4.25], fov: 46, near: 0.05, far: 80 }}>
+      <Canvas
+        shadows
+        camera={{ position: [1.85, 2.05, 4.25], fov: 46, near: 0.05, far: 80 }}
+        onCreated={({ gl }) => {
+          gl.domElement.addEventListener('webglcontextlost', (e) => e.preventDefault(), false);
+        }}
+      >
         <color attach="background" args={['#080d17']} />
         <fog attach="fog" args={['#080d17', 10, 28]} />
         <ambientLight intensity={0.58} />

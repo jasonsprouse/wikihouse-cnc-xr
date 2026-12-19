@@ -6,6 +6,7 @@ import { GuidedBuildBar } from './components/GuidedBuildBar';
 import { MakerspaceSidebar } from './components/MakerspaceSidebar';
 import { ProjectCircuitOverlayDrawer } from './components/ProjectCircuitDiagram';
 import { RobotConfiguratorSidebar } from './components/RobotConfiguratorSidebar';
+import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 import { TrackSectionPortal } from './components/TrackSectionPortal';
 import { useAppStore } from './state/useAppStore';
 import { applyDeepLinkFromSearch } from './utils/deepLink';
@@ -130,9 +131,11 @@ export function App() {
           <div className="flex h-full w-full">
             <CommunitySidebar />
             <div className="min-w-0 flex-1">
-              <Suspense fallback={<StageFallback label="WikiHouse Community 3D Stage" />}>
-                <CommunityPlannerScene />
-              </Suspense>
+              <SceneErrorBoundary label="WikiHouse Community 3D Stage">
+                <Suspense fallback={<StageFallback label="WikiHouse Community 3D Stage" />}>
+                  <CommunityPlannerScene />
+                </Suspense>
+              </SceneErrorBoundary>
             </div>
           </div>
         )}
@@ -141,9 +144,11 @@ export function App() {
           <div className="flex h-full w-full">
             <RobotConfiguratorSidebar />
             <div className="min-w-0 flex-1">
-              <Suspense fallback={<StageFallback label="Modular Robot 3D Configurator" />}>
-                <RobotConfiguratorScene />
-              </Suspense>
+              <SceneErrorBoundary label="Modular Robot 3D Configurator">
+                <Suspense fallback={<StageFallback label="Modular Robot 3D Configurator" />}>
+                  <RobotConfiguratorScene />
+                </Suspense>
+              </SceneErrorBoundary>
             </div>
           </div>
         )}
@@ -152,9 +157,11 @@ export function App() {
           <div className="flex h-full w-full">
             <MakerspaceSidebar />
             <div className="min-w-0 flex-1">
-              <Suspense fallback={<StageFallback label="Makerspace Facility 3D Stage" />}>
-                <MakerspaceFacilityScene />
-              </Suspense>
+              <SceneErrorBoundary label="Makerspace Facility 3D Stage">
+                <Suspense fallback={<StageFallback label="Makerspace Facility 3D Stage" />}>
+                  <MakerspaceFacilityScene />
+                </Suspense>
+              </SceneErrorBoundary>
             </div>
           </div>
         )}
@@ -174,9 +181,11 @@ export function App() {
         {activeTab === 'XR_CNC_LAB' && (
           <div className="flex h-full w-full">
             <div className="min-w-0 flex-1">
-              <Suspense fallback={<StageFallback label="WebXR Workshop Certification Bay" />}>
-                <CncWorkshopScene />
-              </Suspense>
+              <SceneErrorBoundary label="WebXR Workshop Certification Bay">
+                <Suspense fallback={<StageFallback label="WebXR Workshop Certification Bay" />}>
+                  <CncWorkshopScene />
+                </Suspense>
+              </SceneErrorBoundary>
             </div>
             <Suspense fallback={<StageFallback label="Certification HUD" />}>
               <CertificationHUD />
